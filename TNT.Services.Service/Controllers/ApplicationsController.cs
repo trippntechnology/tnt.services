@@ -2,8 +2,10 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TNT.Commons;
+using TNT.Cryptography;
 using TNT.Services.Service.Data;
 using TNT.Services.Service.Models.Entities;
+using TNT.Services.Models.Request;
 
 namespace TNT.Update.Service.Controllers;
 
@@ -24,21 +26,14 @@ public class ApplicationsController : Controller
     }
 
     // GET: Applications/Details/5
-    public async Task<IActionResult> Details(Guid? id)
+    public IActionResult Details(Guid? id)
     {
         if (id == null)
         {
             return NotFound();
         }
 
-        var application = await _context.Application
-            .FirstOrDefaultAsync(m => m.ID == id);
-        if (application == null)
-        {
-            return NotFound();
-        }
-
-        return View(application);
+        return RedirectToAction(nameof(Edit), new { id });
     }
 
     // GET: Applications/Create
@@ -84,7 +79,7 @@ public class ApplicationsController : Controller
     // more details see http://go.microsoft.com/fwlink/?LinkId=317598.
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(Guid id, [Bind("ID,Name,Secret")] Application application)
+    public async Task<IActionResult> Edit(Guid id, [Bind("ID,Name,Secret,CipherIV,CipherKey")] Application application)
     {
         if (id != application.ID)
         {
@@ -144,6 +139,21 @@ public class ApplicationsController : Controller
              await _context.SaveChangesAsync();
          });
         return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Route("api/[controller]/GenerateCipherKeyAndIV")]
+    public IActionResult GenerateCipherKeyAndIV([FromBody] GenerateCipherRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request?.Secret))
+        {
+            return BadRequest("Secret is required");
+        }
+
+        var cipherKey = CipherKey.Create(request.Secret);
+        var cipherIV = InitializationVector.Create();
+        return Ok(new { iv = cipherIV.Value, key = cipherKey.EncodedValue });
     }
 
     private bool ApplicationExists(Guid id)

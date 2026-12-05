@@ -25,7 +25,10 @@
         </div>
         <div class="form-group">
           <label asp-for="Secret" class="control-label"></label>
-          <input asp-for="Secret" class="form-control" />
+          <div class="input-group">
+            <input asp-for="Secret" type="password" value="@Model.Secret" class="form-control" />
+            <button type="button" id="toggleSecretBtn" class="btn btn-outline-secondary">Show</button>
+          </div>
           <span asp-validation-for="Secret" class="text-danger"></span>
         </div>
         <div class="form-group">
@@ -38,8 +41,9 @@
           <input asp-for="CipherKey" readonly="true" class="form-control" />
           <span asp-validation-for="CipherKey" class="text-danger"></span>
         </div>
-        <div class="form-group">
-                <button type="button" id="generateCipherBtn" style="padding-top: 20px" class="btn btn-secondary">Generate Cipher Key &amp; IV</button>
+        <div class="form-group d-flex justify-content-end gap-2" style="padding-top: 20px;">
+                <button type="button" id="generateCipherBtn" class="btn btn-secondary">Generate Cipher Key &amp; IV</button>
+                <button type="button" id="exportCipherBtn" class="btn btn-outline-secondary">Export JSON</button>
         </div>
         <div class="form-group" style="padding-top: 20px">
           <input type="submit" value="Save" class="btn btn-primary" />
@@ -55,13 +59,75 @@
 @section Scripts {
     @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
     <script>
+      document.getElementById('toggleSecretBtn').addEventListener('click', function() {
+        const secretInput = document.getElementById('Secret');
+        const isMasked = secretInput.type === 'password';
+        secretInput.type = isMasked ? 'text' : 'password';
+        this.textContent = isMasked ? 'Hide' : 'Show';
+      });
+
       document.getElementById('generateCipherBtn').addEventListener('click', function() {
-        // Generate random Base64 strings for IV (16 bytes) and Key (32 bytes)
-        const iv = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
-        const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
-        
-        document.getElementById('CipherIV').value = iv;
-        document.getElementById('CipherKey').value = key;
+        // Get the Secret value from the form
+        const secret = document.getElementById('Secret').value;
+        if (!secret) {
+          alert('Please enter a Secret value first');
+          return;
+        }
+
+        // Call the API endpoint to generate cipher key and IV
+        fetch('/api/Applications/GenerateCipherKeyAndIV', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+          },
+          body: JSON.stringify({ secret: secret })
+        })
+        .then(async response => {
+          if (!response.ok) {
+            const message = await response.text();
+            throw new Error(message || 'Failed to generate cipher key and IV.');
+          }
+          return response.json();
+        })
+        .then(data => {
+          document.getElementById('CipherIV').value = data.iv;
+          document.getElementById('CipherKey').value = data.key;
+        })
+        .catch(error => {
+          console.error('Error:', error);
+          alert(error.message);
+        });
+      });
+
+      document.getElementById('exportCipherBtn').addEventListener('click', function() {
+        const iv = document.getElementById('CipherIV').value;
+        const key = document.getElementById('CipherKey').value;
+        if (!iv || !key) {
+          alert('Please generate or load a Cipher Key and IV first');
+          return;
+        }
+
+        const rawName = (document.getElementById('Name').value || '').trim();
+        const appName = (rawName || 'CipherAttributes').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const cipherAttributes = {
+          Key: {
+            EncodedValue: key
+          },
+          IV: {
+            Value: iv
+          }
+        };
+
+        const blob = new Blob([JSON.stringify(cipherAttributes, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${appName}.cipher.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
       });
     </script>
 }

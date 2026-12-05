@@ -8,8 +8,12 @@ public class LicenseePlus : Licensee
   [Display(Name = "Application Name")]
   public string ApplicationName { get; set; } = String.Empty;
 
-  public LicenseePlus(Licensee licensee, string applictionName) : base(licensee)
+  [Display(Name = "Application Secret")]
+  public string ApplicationSecret { get; set; } = String.Empty;
+
+  public LicenseePlus(Licensee licensee, string applictionName, string applicationSecret = "") : base(licensee)
   {
     ApplicationName = applictionName;
+    ApplicationSecret = applicationSecret;
   }
 }

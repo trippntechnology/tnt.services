@@ -32,11 +32,172 @@
       @Html.DisplayNameFor(model => model.ValidUntil)
     </dt>
     <dd class="col-sm-10">
-      @Html.DisplayFor(model => model.FormattedExpirationDate)
+      <input type="date" id="validUntilInput" class="form-control d-inline-block w-auto" value="@Model?.ValidUntil.ToString("yyyy-MM-dd")" />
+      <span id="validUntilStatus" class="ms-2 small d-none"></span>
     </dd>
   </dl>
 </div>
-<div>
-  <a asp-action="Edit" asp-route-id="@Model?.ID">Edit</a> |
-  <a asp-action="Index">Back to List</a>
+
+<hr />
+<div class="mt-4">
+  @Html.AntiForgeryToken()
+  <h4>License Key</h4>
+  <div class="row">
+    <div class="col-md-6">
+      <div class="form-group mb-2">
+        <label asp-for="ApplicationId" class="control-label">Application ID</label>
+        <input asp-for="ApplicationId" class="form-control" readonly />
+      </div>
+      <div class="form-group mb-2">
+        <label asp-for="ApplicationSecret" class="control-label">Application Secret</label>
+        <div class="input-group">
+          <input asp-for="ApplicationSecret" type="password" value="@Model?.ApplicationSecret" class="form-control" readonly />
+          <button type="button" id="toggleSecretBtn" class="btn btn-outline-secondary">Show</button>
+        </div>
+      </div>
+      <div class="form-group mb-2">
+        <label asp-for="ID" class="control-label">Licensee ID</label>
+        <input asp-for="ID" class="form-control" readonly />
+      </div>
+      <div class="form-group mb-3">
+        <label for="serviceUrlInput" class="control-label">Service URL</label>
+        <input type="text" id="serviceUrlInput" class="form-control" />
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="form-check mb-3">
+        <input type="checkbox" id="formatWithTagsCheckbox" class="form-check-input" checked />
+        <label for="formatWithTagsCheckbox" class="form-check-label">Format with tags</label>
+      </div>
+      <div class="form-group mb-3">
+        <button type="button" id="generateLicenseKeyBtn" class="btn btn-secondary">Generate License Key</button>
+      </div>
+      <div id="licenseKeyError" class="alert alert-danger d-none" role="alert"></div>
+      <div id="licenseKeyContainer" class="@(string.IsNullOrEmpty(Model?.LicenseKey) ? "d-none" : "")">
+        <div class="form-group mb-2">
+          <label for="licenseKeyOutput" class="control-label">Encrypted License Key</label>
+          <textarea id="licenseKeyOutput" class="form-control font-monospace" rows="6" readonly>@Model?.LicenseKey</textarea>
+        </div>
+        <button type="button" id="copyLicenseKeyBtn" class="btn btn-outline-primary btn-sm">Copy</button>
+        <span id="copyStatus" class="ms-2 text-success small d-none">Copied!</span>
+      </div>
+    </div>
+  </div>
+  <div class="mt-3">
+    <a asp-action="Index">Back to List</a>
+  </div>
 </div>
+
+@section Scripts {
+  <script>
+    (function () {
+      const serviceUrlInput = document.getElementById('serviceUrlInput');
+      serviceUrlInput.value = `${window.location.origin}/api`;
+
+      document.getElementById('toggleSecretBtn').addEventListener('click', function () {
+        const secretInput = document.getElementById('ApplicationSecret');
+        const isMasked = secretInput.type === 'password';
+        secretInput.type = isMasked ? 'text' : 'password';
+        this.textContent = isMasked ? 'Hide' : 'Show';
+      });
+
+      document.getElementById('validUntilInput').addEventListener('change', async function () {
+        const statusEl = document.getElementById('validUntilStatus');
+        statusEl.classList.add('d-none');
+        statusEl.classList.remove('text-success', 'text-danger');
+
+        if (!this.value) {
+          statusEl.textContent = 'Valid date is required';
+          statusEl.classList.add('text-danger');
+          statusEl.classList.remove('d-none');
+          return;
+        }
+
+        try {
+          const response = await fetch('/api/Licensees/UpdateValidUntil', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+            },
+            body: JSON.stringify({
+              licenseeId: '@Model?.ID',
+              validUntil: `${this.value}T00:00:00Z`
+            })
+          });
+
+          if (!response.ok) {
+            statusEl.textContent = 'Failed to save';
+            statusEl.classList.add('text-danger');
+            statusEl.classList.remove('d-none');
+            return;
+          }
+
+          statusEl.textContent = 'Saved!';
+          statusEl.classList.add('text-success');
+          statusEl.classList.remove('d-none');
+          setTimeout(() => statusEl.classList.add('d-none'), 2000);
+        } catch (error) {
+          statusEl.textContent = 'Failed to save';
+          statusEl.classList.add('text-danger');
+          statusEl.classList.remove('d-none');
+        }
+      });
+
+      document.getElementById('generateLicenseKeyBtn').addEventListener('click', async function () {
+        const errorEl = document.getElementById('licenseKeyError');
+        const containerEl = document.getElementById('licenseKeyContainer');
+        const outputEl = document.getElementById('licenseKeyOutput');
+        const copyStatus = document.getElementById('copyStatus');
+
+        errorEl.classList.add('d-none');
+        errorEl.textContent = '';
+        copyStatus.classList.add('d-none');
+
+        try {
+          const response = await fetch('/api/Licensees/GenerateLicenseKey', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+            },
+            body: JSON.stringify({
+              licenseeId: '@Model?.ID',
+              serviceUrl: serviceUrlInput.value,
+              formatWithTags: document.getElementById('formatWithTagsCheckbox').checked
+            })
+          });
+
+          if (!response.ok) {
+            const message = await response.text();
+            errorEl.textContent = message || 'Failed to generate license key.';
+            errorEl.classList.remove('d-none');
+            containerEl.classList.add('d-none');
+            return;
+          }
+
+          const data = await response.json();
+          outputEl.value = data.licenseKey;
+          containerEl.classList.remove('d-none');
+        } catch (error) {
+          errorEl.textContent = 'An error occurred while generating the license key.';
+          errorEl.classList.remove('d-none');
+          containerEl.classList.add('d-none');
+        }
+      });
+
+      document.getElementById('copyLicenseKeyBtn').addEventListener('click', async function () {
+        const outputEl = document.getElementById('licenseKeyOutput');
+        const copyStatus = document.getElementById('copyStatus');
+        try {
+          await navigator.clipboard.writeText(outputEl.value);
+          copyStatus.classList.remove('d-none');
+          setTimeout(() => copyStatus.classList.add('d-none'), 2000);
+        } catch (error) {
+          outputEl.select();
+          alert('Unable to access clipboard automatically. Press Ctrl+C to copy.');
+        }
+      });
+    })();
+  </script>
+}

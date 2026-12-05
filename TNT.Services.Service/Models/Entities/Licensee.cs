@@ -13,6 +13,12 @@ public class Licensee
 
   public string FormattedExpirationDate { get { return ValidUntil.ToString("MM/dd/yyyy"); } }
 
+  /// <summary>
+  /// Gets or sets the encrypted license key generated for this licensee.
+  /// </summary>
+  [Display(Name = "License Key")]
+  public string? LicenseKey { get; set; }
+
   public Licensee() { }
 
   public Licensee(Licensee licensee)
@@ -21,5 +27,6 @@ public class Licensee
     Name = licensee.Name;
     ApplicationId = licensee.ApplicationId;
     ValidUntil = licensee.ValidUntil;
+    LicenseKey = licensee.LicenseKey;
   }
 }

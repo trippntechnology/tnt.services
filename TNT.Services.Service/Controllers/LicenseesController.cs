@@ -1,7 +1,12 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
+using TNT.Cryptography;
+using TNT.Services.Models;
+using TNT.Services.Models.Request;
 using TNT.Services.Service.Data;
 using TNT.Services.Service.Models;
 using TNT.Services.Service.Models.Entities;
@@ -53,7 +58,7 @@ public class LicenseesController : Controller
     }
 
     var application = await _context.Application.FindAsync(licensee.ApplicationId);
-    var licenseePlus = new LicenseePlus(licensee, application?.Name ?? "");
+    var licenseePlus = new LicenseePlus(licensee, application?.Name ?? "", application?.Secret ?? "");
 
     return View(licenseePlus);
   }
@@ -83,60 +88,14 @@ public class LicenseesController : Controller
   }
 
   // GET: Licensees/Edit/5
-  public async Task<IActionResult> Edit(Guid? id)
+  public IActionResult Edit(Guid? id)
   {
     if (id == null)
     {
       return NotFound();
     }
 
-    var licensee = await _context.Licensee.FindAsync(id);
-    if (licensee == null)
-    {
-      return NotFound();
-    }
-
-    //ViewBag.ApplicationId = licensee.ApplicationId;
-
-    var application = await _context.Application.FindAsync(licensee.ApplicationId);
-    if (application == null) return NotFound();
-
-    return View(new LicenseePlus(licensee, application.Name));
-  }
-
-  // POST: Licensees/Edit/5
-  // To protect from overposting attacks, enable the specific properties you want to bind to.
-  // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
-  [HttpPost]
-  [ValidateAntiForgeryToken]
-  public async Task<IActionResult> Edit(Guid id, [Bind("ID,Name,ApplicationId,ValidUntil,ApplicationName")] Licensee licensee)
-  {
-    if (id != licensee.ID)
-    {
-      return NotFound();
-    }
-
-    if (ModelState.IsValid)
-    {
-      try
-      {
-        _context.Update(licensee);
-        await _context.SaveChangesAsync();
-      }
-      catch (DbUpdateConcurrencyException)
-      {
-        if (!LicenseeExists(licensee.ID))
-        {
-          return NotFound();
-        }
-        else
-        {
-          throw;
-        }
-      }
-      return RedirectToAction(nameof(Index));
-    }
-    return View(licensee);
+    return RedirectToAction(nameof(Details), new { id });
   }
 
   // GET: Licensees/Delete/5
@@ -170,6 +129,98 @@ public class LicenseesController : Controller
 
     await _context.SaveChangesAsync();
     return RedirectToAction(nameof(Index));
+  }
+
+  [HttpPost]
+  [ValidateAntiForgeryToken]
+  [Route("api/[controller]/UpdateValidUntil")]
+  public IActionResult UpdateValidUntil([FromBody] UpdateValidUntilRequest request)
+  {
+    if (request == null || request.LicenseeId == Guid.Empty)
+    {
+      return BadRequest("LicenseeId is required.");
+    }
+
+    var existing = _context.Licensee.FirstOrDefault(l => l.ID == request.LicenseeId);
+    if (existing == null)
+    {
+      return NotFound("Licensee not found.");
+    }
+
+    existing.ValidUntil = request.ValidUntil;
+    _context.SaveChanges();
+
+    return Ok();
+  }
+
+  [HttpPost]
+  [ValidateAntiForgeryToken]
+  [Route("api/[controller]/GenerateLicenseKey")]
+  public IActionResult GenerateLicenseKey([FromBody] GenerateLicenseKeyRequest request)
+  {
+    if (request == null || request.LicenseeId == Guid.Empty)
+    {
+      return BadRequest("LicenseeId is required.");
+    }
+
+    var licensee = _context.Licensee.FirstOrDefault(l => l.ID == request.LicenseeId);
+    if (licensee == null)
+    {
+      return NotFound("Licensee not found.");
+    }
+
+    var application = _context.Application.FirstOrDefault(a => a.ID == licensee.ApplicationId);
+    if (application == null)
+    {
+      return NotFound("Application not found.");
+    }
+
+    if (string.IsNullOrWhiteSpace(application.CipherIV) || string.IsNullOrWhiteSpace(application.CipherKey))
+    {
+      return BadRequest("Application does not have CipherKey and CipherIV configured.");
+    }
+
+    var serviceUrl = string.IsNullOrWhiteSpace(request.ServiceUrl)
+      ? (Request != null ? $"{Request.Scheme}://{Request.Host}/api" : string.Empty)
+      : request.ServiceUrl.Trim();
+
+    if (string.IsNullOrWhiteSpace(serviceUrl) ||
+        !Uri.TryCreate(serviceUrl, UriKind.Absolute, out var parsedUri) ||
+        (parsedUri.Scheme != Uri.UriSchemeHttp && parsedUri.Scheme != Uri.UriSchemeHttps))
+    {
+      return BadRequest("A valid HTTP or HTTPS ServiceUrl is required.");
+    }
+
+    var licenseKey = new LicenseKey
+    {
+      ApplicationId = application.ID,
+      ApplicationSecret = application.Secret,
+      LicenseeId = licensee.ID,
+      ServiceUrl = serviceUrl
+    };
+
+    var json = JsonSerializer.Serialize(licenseKey);
+    string encryptedBase64;
+    try
+    {
+      var attributes = new CipherAttributes(new CipherKey(application.CipherKey), new InitializationVector(application.CipherIV));
+      var cipher = new SymmetricCipher(attributes);
+      var encryptedBytes = cipher.Encrypt(Encoding.UTF8.GetBytes(json));
+      encryptedBase64 = Convert.ToBase64String(encryptedBytes);
+    }
+    catch (Exception ex) when (ex is FormatException or ArgumentException or System.Security.Cryptography.CryptographicException)
+    {
+      return BadRequest("Application CipherKey or CipherIV is invalid.");
+    }
+
+    var result = request.FormatWithTags
+      ? string.Join(Environment.NewLine, FormatUtils.FormatWithTags(encryptedBase64))
+      : encryptedBase64;
+
+    licensee.LicenseKey = result;
+    _context.SaveChanges();
+
+    return Ok(new { licenseKey = result });
   }
 
   private bool LicenseeExists(Guid id)

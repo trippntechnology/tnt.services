@@ -23,6 +23,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="..\TNT.Services.Client\TNT.Services.Client.csproj" />
 		<ProjectReference Include="..\TNT.Services.Service\TNT.Services.Service.csproj" />
 	</ItemGroup>
 
