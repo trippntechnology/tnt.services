@@ -12,6 +12,24 @@ namespace TNT.Services.Client;
 public static class LicenseKeyHelper
 {
   /// <summary>
+  /// Decrypts an encrypted license key string (with or without header/footer tags) using <see cref="CipherAttributes"/>.
+  /// </summary>
+  /// <param name="encryptedLicenseKey">The encrypted license key string (tagged or raw Base64).</param>
+  /// <param name="cipherAttributes">The application's cipher attributes containing the key and IV.</param>
+  /// <returns>The deserialized <see cref="LicenseKey"/>.</returns>
+  /// <exception cref="ArgumentNullException">Thrown when <paramref name="cipherAttributes"/> is null.</exception>
+  /// <exception cref="ArgumentException">Thrown when <paramref name="encryptedLicenseKey"/>, key, or IV is null or whitespace.</exception>
+  /// <exception cref="FormatException">Thrown when <paramref name="encryptedLicenseKey"/>, key, or IV is not valid Base64.</exception>
+  /// <exception cref="System.Security.Cryptography.CryptographicException">Thrown when decryption fails due to an invalid key, IV, or corrupted payload.</exception>
+  /// <exception cref="JsonException">Thrown when the decrypted payload is not valid JSON.</exception>
+  /// <exception cref="InvalidOperationException">Thrown when the decrypted payload cannot be deserialized into a <see cref="LicenseKey"/>.</exception>
+  public static LicenseKey Decrypt(string encryptedLicenseKey, CipherAttributes cipherAttributes)
+  {
+    ArgumentNullException.ThrowIfNull(cipherAttributes);
+    return Decrypt(encryptedLicenseKey, cipherAttributes.Key.EncodedValue, cipherAttributes.IV.Value);
+  }
+
+  /// <summary>
   /// Decrypts an encrypted license key string (with or without header/footer tags) using the application's cipher key and IV.
   /// </summary>
   /// <param name="encryptedLicenseKey">The encrypted license key string (tagged or raw Base64).</param>
