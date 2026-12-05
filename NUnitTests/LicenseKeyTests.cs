@@ -184,32 +184,43 @@ public class LicenseKeyTests : ContextDependentTests
   }
 
   [Test]
-  public void UpdateValidUntil_Valid_UpdatesAndSaves()
+  public void UpdateLicensee_Valid_UpdatesNameAndValidUntilAndSaves()
   {
-    var licensee = new Licensee { ID = Guid.NewGuid(), Name = "Test", ApplicationId = Guid.NewGuid(), ValidUntil = DateTimeOffset.UtcNow };
+    var licensee = new Licensee { ID = Guid.NewGuid(), Name = "OldName", ApplicationId = Guid.NewGuid(), ValidUntil = DateTimeOffset.UtcNow };
     var (sut, mockContext) = CreateController(Applications, [licensee]);
     var newDate = new DateTimeOffset(2027, 12, 31, 0, 0, 0, TimeSpan.Zero);
 
-    var result = sut.UpdateValidUntil(new UpdateValidUntilRequest { LicenseeId = licensee.ID, ValidUntil = newDate });
+    var result = sut.UpdateLicensee(new UpdateLicenseeRequest { LicenseeId = licensee.ID, Name = " NewName ", ValidUntil = newDate });
 
     Assert.That(result, Is.InstanceOf<OkResult>());
+    Assert.That(licensee.Name, Is.EqualTo("NewName"));
     Assert.That(licensee.ValidUntil, Is.EqualTo(newDate));
     mockContext.Verify(m => m.SaveChanges(), Times.Once);
   }
 
   [Test]
-  public void UpdateValidUntil_EmptyId_ReturnsBadRequest()
+  public void UpdateLicensee_EmptyId_ReturnsBadRequest()
   {
     var (sut, _) = CreateController(Applications, Licensees);
-    var result = sut.UpdateValidUntil(new UpdateValidUntilRequest { LicenseeId = Guid.Empty, ValidUntil = DateTimeOffset.UtcNow });
+    var result = sut.UpdateLicensee(new UpdateLicenseeRequest { LicenseeId = Guid.Empty, Name = "Name", ValidUntil = DateTimeOffset.UtcNow });
+    Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+  }
+
+  [TestCase(null)]
+  [TestCase("")]
+  [TestCase("   ")]
+  public void UpdateLicensee_EmptyName_ReturnsBadRequest(string? name)
+  {
+    var (sut, _) = CreateController(Applications, Licensees);
+    var result = sut.UpdateLicensee(new UpdateLicenseeRequest { LicenseeId = Guid.NewGuid(), Name = name, ValidUntil = DateTimeOffset.UtcNow });
     Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
   }
 
   [Test]
-  public void UpdateValidUntil_NotFound_ReturnsNotFound()
+  public void UpdateLicensee_NotFound_ReturnsNotFound()
   {
     var (sut, _) = CreateController(Applications, Licensees);
-    var result = sut.UpdateValidUntil(new UpdateValidUntilRequest { LicenseeId = Guid.NewGuid(), ValidUntil = DateTimeOffset.UtcNow });
+    var result = sut.UpdateLicensee(new UpdateLicenseeRequest { LicenseeId = Guid.NewGuid(), Name = "Name", ValidUntil = DateTimeOffset.UtcNow });
     Assert.That(result, Is.InstanceOf<NotFoundObjectResult>());
   }
 

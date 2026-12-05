@@ -20,7 +20,7 @@
       @Html.DisplayNameFor(model => model.Name)
     </dt>
     <dd class="col-sm-10">
-      @Html.DisplayFor(model => model.Name)
+      <input type="text" id="licenseeNameInput" class="form-control d-inline-block w-auto" value="@Model?.Name" />
     </dd>
     <dt class="col-sm-2">
       @Html.DisplayNameFor(model => model.ApplicationName)
@@ -33,9 +33,12 @@
     </dt>
     <dd class="col-sm-10">
       <input type="date" id="validUntilInput" class="form-control d-inline-block w-auto" value="@Model?.ValidUntil.ToString("yyyy-MM-dd")" />
-      <span id="validUntilStatus" class="ms-2 small d-none"></span>
     </dd>
   </dl>
+  <div class="mb-3">
+    <button type="button" id="saveLicenseeBtn" class="btn btn-primary btn-sm">Save</button>
+    <span id="licenseeSaveStatus" class="ms-2 small d-none"></span>
+  </div>
 </div>
 
 <hr />
@@ -79,6 +82,7 @@
           <textarea id="licenseKeyOutput" class="form-control font-monospace" rows="6" readonly>@Model?.LicenseKey</textarea>
         </div>
         <button type="button" id="copyLicenseKeyBtn" class="btn btn-outline-primary btn-sm">Copy</button>
+        <button type="button" id="exportLicenseKeyBtn" class="btn btn-outline-secondary btn-sm ms-1">Export</button>
         <span id="copyStatus" class="ms-2 text-success small d-none">Copied!</span>
       </div>
     </div>
@@ -101,12 +105,22 @@
         this.textContent = isMasked ? 'Hide' : 'Show';
       });
 
-      document.getElementById('validUntilInput').addEventListener('change', async function () {
-        const statusEl = document.getElementById('validUntilStatus');
+      document.getElementById('saveLicenseeBtn').addEventListener('click', async function () {
+        const statusEl = document.getElementById('licenseeSaveStatus');
+        const nameValue = document.getElementById('licenseeNameInput').value.trim();
+        const validUntilValue = document.getElementById('validUntilInput').value;
+
         statusEl.classList.add('d-none');
         statusEl.classList.remove('text-success', 'text-danger');
 
-        if (!this.value) {
+        if (!nameValue) {
+          statusEl.textContent = 'Name is required';
+          statusEl.classList.add('text-danger');
+          statusEl.classList.remove('d-none');
+          return;
+        }
+
+        if (!validUntilValue) {
           statusEl.textContent = 'Valid date is required';
           statusEl.classList.add('text-danger');
           statusEl.classList.remove('d-none');
@@ -114,7 +128,7 @@
         }
 
         try {
-          const response = await fetch('/api/Licensees/UpdateValidUntil', {
+          const response = await fetch('/api/Licensees/UpdateLicensee', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -122,12 +136,14 @@
             },
             body: JSON.stringify({
               licenseeId: '@Model?.ID',
-              validUntil: `${this.value}T00:00:00Z`
+              name: nameValue,
+              validUntil: `${validUntilValue}T00:00:00Z`
             })
           });
 
           if (!response.ok) {
-            statusEl.textContent = 'Failed to save';
+            const message = await response.text();
+            statusEl.textContent = message || 'Failed to save';
             statusEl.classList.add('text-danger');
             statusEl.classList.remove('d-none');
             return;
@@ -197,6 +213,27 @@
           outputEl.select();
           alert('Unable to access clipboard automatically. Press Ctrl+C to copy.');
         }
+      });
+
+      document.getElementById('exportLicenseKeyBtn').addEventListener('click', function () {
+        const licenseKey = document.getElementById('licenseKeyOutput').value;
+        if (!licenseKey) {
+          alert('Please generate a license key first.');
+          return;
+        }
+
+        const rawName = (@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model?.Name ?? ""))).trim();
+        const fileName = (rawName || 'license').replace(/[^a-zA-Z0-9_-]/g, '_');
+
+        const blob = new Blob([licenseKey], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${fileName}.lic`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
       });
     })();
   </script>

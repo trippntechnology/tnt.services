@@ -133,12 +133,17 @@ public class LicenseesController : Controller
 
   [HttpPost]
   [ValidateAntiForgeryToken]
-  [Route("api/[controller]/UpdateValidUntil")]
-  public IActionResult UpdateValidUntil([FromBody] UpdateValidUntilRequest request)
+  [Route("api/[controller]/UpdateLicensee")]
+  public IActionResult UpdateLicensee([FromBody] UpdateLicenseeRequest request)
   {
     if (request == null || request.LicenseeId == Guid.Empty)
     {
       return BadRequest("LicenseeId is required.");
+    }
+
+    if (string.IsNullOrWhiteSpace(request.Name))
+    {
+      return BadRequest("Name is required.");
     }
 
     var existing = _context.Licensee.FirstOrDefault(l => l.ID == request.LicenseeId);
@@ -147,6 +152,7 @@ public class LicenseesController : Controller
       return NotFound("Licensee not found.");
     }
 
+    existing.Name = request.Name.Trim();
     existing.ValidUntil = request.ValidUntil;
     _context.SaveChanges();
 
