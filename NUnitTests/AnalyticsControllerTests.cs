@@ -254,4 +254,48 @@ public class AnalyticsControllerTests : ContextDependentTests
     Assert.That(result, Is.Not.Null);
     mockContext.Verify(m => m.SaveChanges(), Times.Never);
   }
+
+  [Test]
+  public void Index_FiltersByLicenseeId_MatchesColumnAndMetadata()
+  {
+    var targetLic = Licensees[0];
+    var otherLic = Licensees.Count > 1 ? Licensees[1] : new() { ID = Guid.NewGuid(), Name = "Other" };
+    var analytics = new List<Analytic>
+    {
+      new() { Id = 1, EventType = "A", LicenseeId = targetLic.ID, Timestamp = DateTimeOffset.UtcNow },
+      new() { Id = 2, EventType = "A", Metadata = $"{{\"userId\":\"{targetLic.ID}\"}}", Timestamp = DateTimeOffset.UtcNow.AddMinutes(-1) },
+      new() { Id = 3, EventType = "A", LicenseeId = otherLic.ID, Timestamp = DateTimeOffset.UtcNow.AddMinutes(-2) }
+    };
+    var sut = CreateController(analytics, out _);
+
+    var result = sut.Index(licenseeId: targetLic.ID) as ViewResult;
+    var model = result?.Model as List<AnalyticPlus>;
+
+    Assert.That(model, Is.Not.Null);
+    Assert.That(model!.Select(x => x.Id), Is.EqualTo(new[] { 1, 2 }));
+    Assert.That(result!.ViewData["SelectedLicenseeId"], Is.EqualTo(targetLic.ID));
+  }
+
+  [Test]
+  public void MarkAllRead_WithLicenseeId_OnlyMarksMatchingLicensee()
+  {
+    var targetLicId = Guid.NewGuid();
+    var otherLicId = Guid.NewGuid();
+    var analytics = new List<Analytic>
+    {
+      new() { Id = 1, EventType = "A", LicenseeId = targetLicId, IsRead = false },
+      new() { Id = 2, EventType = "A", Metadata = $"{{\"licenseeId\":\"{targetLicId}\"}}", IsRead = false },
+      new() { Id = 3, EventType = "A", LicenseeId = otherLicId, IsRead = false }
+    };
+    var sut = CreateController(analytics, out var mockContext);
+
+    var result = sut.MarkAllRead(licenseeId: targetLicId, showAll: true) as RedirectToActionResult;
+
+    Assert.That(result, Is.Not.Null);
+    Assert.That(result!.RouteValues?["licenseeId"], Is.EqualTo(targetLicId));
+    Assert.That(analytics[0].IsRead, Is.True);
+    Assert.That(analytics[1].IsRead, Is.True);
+    Assert.That(analytics[2].IsRead, Is.False);
+    mockContext.Verify(m => m.SaveChanges(), Times.Once);
+  }
 }

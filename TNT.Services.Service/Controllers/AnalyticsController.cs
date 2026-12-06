@@ -19,7 +19,7 @@ public class AnalyticsController : Controller
     }
 
     // GET: Analytics
-    public IActionResult Index(string? eventType = null, bool showAll = false, int? selectedId = null)
+    public IActionResult Index(string? eventType = null, Guid? licenseeId = null, bool showAll = false, int? selectedId = null)
     {
         IQueryable<Analytic> query = _context.Analytics;
 
@@ -34,16 +34,35 @@ public class AnalyticsController : Controller
             query = query.Where(a => !a.IsRead);
         }
 
-        var analytics = query
-            .OrderByDescending(a => a.Id)
-            .Take(500)
-            .ToList()
-            .OrderByDescending(a => a.Timestamp)
-            .ToList();
         var applications = _context.Application.ToDictionary(a => a.ID, a => a.Name);
         var licensees = _context.Licensee.ToDictionary(l => l.ID, l => l.Name);
 
-        var items = analytics.Select(a => CreateAnalyticPlus(a, applications, licensees)).ToList();
+        List<AnalyticPlus> items;
+        if (licenseeId.HasValue)
+        {
+            var candidates = query
+                .Where(a => a.LicenseeId == licenseeId.Value || ((!a.LicenseeId.HasValue || a.LicenseeId == Guid.Empty) && a.Metadata != null))
+                .OrderByDescending(a => a.Id)
+                .ToList();
+
+            items = candidates
+                .Select(a => CreateAnalyticPlus(a, applications, licensees))
+                .Where(i => i.LicenseeId == licenseeId.Value)
+                .Take(500)
+                .OrderByDescending(i => i.Timestamp)
+                .ToList();
+        }
+        else
+        {
+            var analytics = query
+                .OrderByDescending(a => a.Id)
+                .Take(500)
+                .ToList()
+                .OrderByDescending(a => a.Timestamp)
+                .ToList();
+
+            items = analytics.Select(a => CreateAnalyticPlus(a, applications, licensees)).ToList();
+        }
 
         AnalyticPlus? selectedAnalytic = null;
         if (selectedId.HasValue)
@@ -73,9 +92,11 @@ public class AnalyticsController : Controller
             .OrderBy(e => e)
             .ToList();
 
-        // Pass event types and selected filter to view
+        // Pass event types, licensees, and selected filters to view
         ViewBag.EventTypes = eventTypes;
         ViewBag.SelectedEventType = eventType;
+        ViewBag.Licensees = licensees.OrderBy(kv => kv.Value).ToList();
+        ViewBag.SelectedLicenseeId = licenseeId;
         ViewBag.ShowAll = showAll;
         ViewBag.SelectedId = selectedId;
         ViewBag.SelectedAnalytic = selectedAnalytic;
@@ -213,7 +234,7 @@ public class AnalyticsController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public IActionResult MarkAllRead(string? eventType = null, bool showAll = false)
+    public IActionResult MarkAllRead(string? eventType = null, Guid? licenseeId = null, bool showAll = false)
     {
         var query = _context.Analytics.Where(a => !a.IsRead);
         if (!string.IsNullOrEmpty(eventType))
@@ -222,6 +243,11 @@ public class AnalyticsController : Controller
         }
 
         var unread = query.ToList();
+        if (licenseeId.HasValue)
+        {
+            unread = unread.Where(a => ResolveIds(a).LicenseeId == licenseeId.Value).ToList();
+        }
+
         if (unread.Count > 0)
         {
             foreach (var item in unread)
@@ -231,6 +257,6 @@ public class AnalyticsController : Controller
             _context.SaveChanges();
         }
 
-        return RedirectToAction(nameof(Index), new { eventType, showAll });
+        return RedirectToAction(nameof(Index), new { eventType, licenseeId, showAll });
     }
 }

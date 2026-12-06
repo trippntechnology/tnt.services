@@ -17,7 +17,7 @@
         <input type="hidden" name="selectedId" id="filterSelectedId" value="@selectedId" />
         <div class="col-md-5">
             <label for="eventTypeFilter" class="form-label">Filter by Event Type</label>
-            <select id="eventTypeFilter" name="eventType" class="form-select">
+            <select id="eventTypeFilter" name="eventType" class="form-select" onchange="this.form.submit()">
                 <option value="">-- All Event Types --</option>
                 @foreach (var eventType in (List<string>)ViewBag.EventTypes ?? new List<string>())
                 {
@@ -25,20 +25,27 @@
                 }
             </select>
         </div>
-        <div class="col-md-3">
+        <div class="col-md-5">
+            <label for="licenseeFilter" class="form-label">Filter by Licensee</label>
+            <select id="licenseeFilter" name="licenseeId" class="form-select" onchange="this.form.submit()">
+                <option value="">-- All Licensees --</option>
+                @foreach (var licensee in (IEnumerable<KeyValuePair<Guid, string>>)ViewBag.Licensees ?? Array.Empty<KeyValuePair<Guid, string>>())
+                {
+                    <option value="@licensee.Key" selected="@(licensee.Key == (Guid?)ViewBag.SelectedLicenseeId)">@licensee.Value</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
             <div class="form-check form-switch mb-2">
                 <input class="form-check-input" type="checkbox" id="showAllToggle" name="showAll" value="true" checked="@showAll" onchange="this.form.submit()" />
                 <label class="form-check-label" for="showAllToggle">Show All</label>
             </div>
         </div>
-        <div class="col-md-4">
-            <button type="submit" class="btn btn-primary">Filter</button>
-            <a href="@Url.Action("Index", new { showAll })" class="btn btn-secondary">Clear</a>
-        </div>
     </form>
 
     <form asp-action="MarkAllRead" method="post">
         <input type="hidden" name="eventType" value="@ViewBag.SelectedEventType" />
+        <input type="hidden" name="licenseeId" value="@ViewBag.SelectedLicenseeId" />
         <input type="hidden" name="showAll" value="@showAll" />
         <button type="submit" class="btn btn-outline-success">Mark All Read</button>
     </form>
