@@ -271,4 +271,45 @@ public class V2ControllerTests : ContextDependentTests
     Assert.That(result.IsSuccess, Is.False);
     Assert.That(result.Message, Does.Contain("ArgumentNullException"));
   }
+
+  [Test]
+  public void AddAnalytics_ContainsNullElement_ReturnsFailure()
+  {
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    var sut = new V2Controller(mockContext.Object);
+
+    var result = sut.AddAnalytics([new AnalyticDto("Event1", Guid.NewGuid()), null!]);
+
+    Assert.That(result.IsSuccess, Is.False);
+    Assert.That(result.Message, Does.Contain("ArgumentException"));
+    mockContext.Verify(m => m.SaveChanges(), Times.Never);
+  }
+
+  [Test]
+  public void AddAnalytics_ExceedsMaxBatchSize_ReturnsFailure()
+  {
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    var sut = new V2Controller(mockContext.Object);
+    var dtos = Enumerable.Range(0, 501).Select(i => new AnalyticDto($"Event{i}", Guid.NewGuid())).ToList();
+
+    var result = sut.AddAnalytics(dtos);
+
+    Assert.That(result.IsSuccess, Is.False);
+    Assert.That(result.Message, Does.Contain("ArgumentException"));
+    mockContext.Verify(m => m.SaveChanges(), Times.Never);
+  }
+
+  [Test]
+  public void AddAnalytics_SaveFailure_ReturnsFailure()
+  {
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    mockContext.Setup(m => m.Analytics).Returns(GetDbSet(new List<Analytic>()));
+    mockContext.Setup(m => m.SaveChanges()).Throws(new InvalidOperationException("DB error"));
+    var sut = new V2Controller(mockContext.Object);
+
+    var result = sut.AddAnalytics([new AnalyticDto("Event1", Guid.NewGuid())]);
+
+    Assert.That(result.IsSuccess, Is.False);
+    Assert.That(result.Message, Does.Contain("InvalidOperationException"));
+  }
 }

@@ -34,7 +34,10 @@ public class AnalyticsController : Controller
             query = query.Where(a => !a.IsRead);
         }
 
-        var analytics = query.ToList()
+        var analytics = query
+            .OrderByDescending(a => a.Id)
+            .Take(500)
+            .ToList()
             .OrderByDescending(a => a.Timestamp)
             .ToList();
         var applications = _context.Application.ToDictionary(a => a.ID, a => a.Name);
@@ -57,20 +60,10 @@ public class AnalyticsController : Controller
         return View(items);
     }
 
-    private static AnalyticPlus CreateAnalyticPlus(
-        Analytic analytic,
-        Dictionary<Guid, string> applications,
-        Dictionary<Guid, string> licensees)
+    private static (Guid? ApplicationId, Guid? LicenseeId) ResolveIds(Analytic analytic)
     {
         Guid? resolvedAppId = analytic.ApplicationId != Guid.Empty ? analytic.ApplicationId : null;
-        var appName = resolvedAppId.HasValue && applications.TryGetValue(resolvedAppId.Value, out var directAppName)
-            ? directAppName
-            : string.Empty;
-
         Guid? resolvedLicenseeId = analytic.LicenseeId.HasValue && analytic.LicenseeId.Value != Guid.Empty ? analytic.LicenseeId : null;
-        var licenseeName = resolvedLicenseeId.HasValue && licensees.TryGetValue(resolvedLicenseeId.Value, out var directLicenseeName)
-            ? directLicenseeName
-            : string.Empty;
 
         if (!string.IsNullOrWhiteSpace(analytic.Metadata) && (!resolvedAppId.HasValue || !resolvedLicenseeId.HasValue))
         {
@@ -86,10 +79,6 @@ public class AnalyticsController : Controller
                         Guid.TryParse(appIdText, out var parsedAppId))
                     {
                         resolvedAppId = parsedAppId;
-                        if (applications.TryGetValue(parsedAppId, out var resolvedAppName))
-                        {
-                            appName = resolvedAppName;
-                        }
                     }
 
                     if (!resolvedLicenseeId.HasValue &&
@@ -97,10 +86,6 @@ public class AnalyticsController : Controller
                         Guid.TryParse(licIdText, out var parsedLicId))
                     {
                         resolvedLicenseeId = parsedLicId;
-                        if (licensees.TryGetValue(parsedLicId, out var resolvedLicenseeName))
-                        {
-                            licenseeName = resolvedLicenseeName;
-                        }
                     }
                 }
             }
@@ -108,6 +93,24 @@ public class AnalyticsController : Controller
             {
             }
         }
+
+        return (resolvedAppId, resolvedLicenseeId);
+    }
+
+    private static AnalyticPlus CreateAnalyticPlus(
+        Analytic analytic,
+        Dictionary<Guid, string> applications,
+        Dictionary<Guid, string> licensees)
+    {
+        var (resolvedAppId, resolvedLicenseeId) = ResolveIds(analytic);
+
+        var appName = resolvedAppId.HasValue && applications.TryGetValue(resolvedAppId.Value, out var resolvedAppName)
+            ? resolvedAppName
+            : string.Empty;
+
+        var licenseeName = resolvedLicenseeId.HasValue && licensees.TryGetValue(resolvedLicenseeId.Value, out var resolvedLicenseeName)
+            ? resolvedLicenseeName
+            : string.Empty;
 
         var item = new AnalyticPlus(analytic, appName, licenseeName);
         if (resolvedAppId.HasValue) item.ApplicationId = resolvedAppId.Value;
@@ -136,10 +139,19 @@ public class AnalyticsController : Controller
             _context.SaveChanges();
         }
 
-        var applications = _context.Application.ToDictionary(a => a.ID, a => a.Name);
-        var licensees = _context.Licensee.ToDictionary(l => l.ID, l => l.Name);
+        var (resolvedAppId, resolvedLicenseeId) = ResolveIds(analytic);
+        var appName = resolvedAppId.HasValue
+            ? _context.Application.Where(a => a.ID == resolvedAppId.Value).Select(a => a.Name).FirstOrDefault() ?? string.Empty
+            : string.Empty;
+        var licenseeName = resolvedLicenseeId.HasValue
+            ? _context.Licensee.Where(l => l.ID == resolvedLicenseeId.Value).Select(l => l.Name).FirstOrDefault() ?? string.Empty
+            : string.Empty;
 
-        return View(CreateAnalyticPlus(analytic, applications, licensees));
+        var item = new AnalyticPlus(analytic, appName, licenseeName);
+        if (resolvedAppId.HasValue) item.ApplicationId = resolvedAppId.Value;
+        if (resolvedLicenseeId.HasValue) item.LicenseeId = resolvedLicenseeId.Value;
+
+        return View(item);
     }
 
     public record SetAnalyticReadRequest(int Id, bool IsRead);

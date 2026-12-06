@@ -123,14 +123,7 @@ public class V2Controller(ApplicationDbContext dbContext) : BaseController
         {
             if (dto == null) throw new ArgumentNullException(nameof(dto));
 
-            var analytic = new Analytic()
-            {
-                Timestamp = dto.Timestamp,
-                ApplicationId = dto.ApplicationId,
-                LicenseeId = dto.LicenseeId,
-                EventType = dto.EventType,
-                Metadata = System.Text.Json.JsonSerializer.Serialize(dto.Metadata)
-            };
+            var analytic = MapToAnalytic(dto);
 
             _dbContext.Analytics.Add(analytic);
             _dbContext.SaveChanges();
@@ -153,15 +146,10 @@ public class V2Controller(ApplicationDbContext dbContext) : BaseController
         {
             if (dtos == null) throw new ArgumentNullException(nameof(dtos));
             if (dtos.Count == 0) return new DtoResponse<int>(0);
+            if (dtos.Count > 500) throw new ArgumentException("Batch size cannot exceed 500 events.", nameof(dtos));
+            if (dtos.Any(d => d == null)) throw new ArgumentException("Batch cannot contain null events.", nameof(dtos));
 
-            var analytics = dtos.Select(dto => new Analytic()
-            {
-                Timestamp = dto.Timestamp,
-                ApplicationId = dto.ApplicationId,
-                LicenseeId = dto.LicenseeId,
-                EventType = dto.EventType,
-                Metadata = System.Text.Json.JsonSerializer.Serialize(dto.Metadata)
-            }).ToList();
+            var analytics = dtos.Select(MapToAnalytic).ToList();
 
             _dbContext.Analytics.AddRange(analytics);
             _dbContext.SaveChanges();
@@ -173,4 +161,13 @@ public class V2Controller(ApplicationDbContext dbContext) : BaseController
             return new DtoResponse<int>(ex);
         }
     }
+
+    private static Analytic MapToAnalytic(AnalyticDto dto) => new()
+    {
+        Timestamp = dto.Timestamp,
+        ApplicationId = dto.ApplicationId,
+        LicenseeId = dto.LicenseeId,
+        EventType = dto.EventType ?? string.Empty,
+        Metadata = System.Text.Json.JsonSerializer.Serialize(dto.Metadata ?? new Dictionary<string, string>())
+    };
 }

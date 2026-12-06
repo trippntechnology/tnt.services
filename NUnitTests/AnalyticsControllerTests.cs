@@ -120,4 +120,84 @@ public class AnalyticsControllerTests : ContextDependentTests
     Assert.That(analytics[1].IsRead, Is.False);
     mockContext.Verify(m => m.SaveChanges(), Times.Once);
   }
+
+  [Test]
+  public void Index_FiltersByEventType_AndResolvesNamesFromColumnsAndMetadata()
+  {
+    var app = Applications.First();
+    var lic = Licensees.First();
+    var analytics = new List<Analytic>
+    {
+      new() { Id = 1, EventType = "Match", ApplicationId = app.ID, LicenseeId = lic.ID, Timestamp = DateTimeOffset.UtcNow },
+      new() { Id = 2, EventType = "Match", Metadata = $"{{\"applicationId\":\"{app.ID}\",\"userId\":\"{lic.ID}\"}}", Timestamp = DateTimeOffset.UtcNow.AddMinutes(-1) },
+      new() { Id = 3, EventType = "Match", Metadata = "{invalid-json", Timestamp = DateTimeOffset.UtcNow.AddMinutes(-2) },
+      new() { Id = 4, EventType = "Other", ApplicationId = app.ID, Timestamp = DateTimeOffset.UtcNow }
+    };
+    var sut = CreateController(analytics, out _);
+
+    var result = sut.Index(eventType: "Match") as ViewResult;
+    var model = result?.Model as List<AnalyticPlus>;
+
+    Assert.That(model, Is.Not.Null);
+    Assert.That(model!, Has.Count.EqualTo(3));
+    Assert.That(model![0].ApplicationName, Is.EqualTo(app.Name));
+    Assert.That(model[0].LicenseeName, Is.EqualTo(lic.Name));
+    Assert.That(model[1].ApplicationName, Is.EqualTo(app.Name));
+    Assert.That(model[1].LicenseeName, Is.EqualTo(lic.Name));
+    Assert.That(model[2].ApplicationName, Is.Empty);
+  }
+
+  [Test]
+  public void Details_NullOrMissingId_ReturnsNotFound()
+  {
+    var sut = CreateController([], out _);
+    Assert.That(sut.Details(null), Is.InstanceOf<NotFoundResult>());
+    Assert.That(sut.Details(999), Is.InstanceOf<NotFoundResult>());
+  }
+
+  [Test]
+  public void Details_AlreadyRead_DoesNotSaveAgain()
+  {
+    var analytic = new Analytic { Id = 1, EventType = "A", IsRead = true, Timestamp = DateTimeOffset.UtcNow };
+    var sut = CreateController([analytic], out var mockContext);
+
+    var result = sut.Details(1) as ViewResult;
+
+    Assert.That(result, Is.Not.Null);
+    mockContext.Verify(m => m.SaveChanges(), Times.Never);
+  }
+
+  [TestCase(0)]
+  [TestCase(-5)]
+  public void SetReadStatus_InvalidId_ReturnsBadRequest(int id)
+  {
+    var sut = CreateController([], out _);
+    Assert.That(sut.SetReadStatus(new AnalyticsController.SetAnalyticReadRequest(id, true)), Is.InstanceOf<BadRequestObjectResult>());
+    Assert.That(sut.SetReadStatus(null!), Is.InstanceOf<BadRequestObjectResult>());
+  }
+
+  [Test]
+  public void SetReadStatus_MarkUnread_UpdatesAndSaves()
+  {
+    var analytic = new Analytic { Id = 1, EventType = "A", IsRead = true };
+    var sut = CreateController([analytic], out var mockContext);
+
+    var result = sut.SetReadStatus(new AnalyticsController.SetAnalyticReadRequest(1, false));
+
+    Assert.That(result, Is.InstanceOf<OkObjectResult>());
+    Assert.That(analytic.IsRead, Is.False);
+    mockContext.Verify(m => m.SaveChanges(), Times.Once);
+  }
+
+  [Test]
+  public void MarkAllRead_WhenNoneUnread_DoesNotSave()
+  {
+    var analytics = new List<Analytic> { new() { Id = 1, EventType = "A", IsRead = true } };
+    var sut = CreateController(analytics, out var mockContext);
+
+    var result = sut.MarkAllRead() as RedirectToActionResult;
+
+    Assert.That(result, Is.Not.Null);
+    mockContext.Verify(m => m.SaveChanges(), Times.Never);
+  }
 }

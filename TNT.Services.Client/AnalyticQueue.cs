@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using TNT.Services.Models.Dto;
 
@@ -13,9 +14,12 @@ public class AnalyticQueue
     /// </summary>
     public const int DefaultMaxQueueSize = 1000;
 
+    private static readonly ConcurrentDictionary<string, object> _directoryLocks =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
     private readonly string _queueDirectory;
     private readonly int _maxQueueSize;
-    private readonly object _syncLock = new();
+    private readonly object _syncLock;
 
     /// <summary>
     /// Initializes a new <see cref="AnalyticQueue"/> for the specified <paramref name="applicationId"/>.
@@ -32,9 +36,13 @@ public class AnalyticQueue
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TNT.Services", "AnalyticsQueue")
             : baseDirectory;
 
-        _queueDirectory = Path.Combine(root, applicationId.ToString());
+        _queueDirectory = Path.GetFullPath(Path.Combine(root, applicationId.ToString()))
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         _maxQueueSize = maxQueueSize;
+        _syncLock = _directoryLocks.GetOrAdd(_queueDirectory, _ => new object());
     }
+
+    internal object SyncRoot => _syncLock;
 
     /// <summary>
     /// Gets the number of queued event files currently on disk.
@@ -105,6 +113,10 @@ public class AnalyticQueue
                     {
                         File.Delete(file);
                     }
+                }
+                catch (FileNotFoundException)
+                {
+                    // File was removed externally between GetFiles and ReadAllText
                 }
                 catch (JsonException)
                 {

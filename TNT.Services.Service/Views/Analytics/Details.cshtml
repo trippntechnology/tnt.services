@@ -118,30 +118,16 @@
 </div>
 
 @section Scripts {
+    <script src="~/js/analytics.js" asp-append-version="true"></script>
     <script>
-        document.querySelectorAll('time.local-datetime').forEach(el => {
-            const dt = new Date(el.getAttribute('datetime'));
-            if (!isNaN(dt)) {
-                el.textContent = dt.toLocaleString();
-            }
-        });
+        window.tntAnalytics.formatLocalTimestamps();
 
         document.getElementById('toggleReadBtn').addEventListener('click', async function () {
             const id = parseInt(this.dataset.id, 10);
             const currentlyRead = this.dataset.isRead === 'true';
             const nextRead = !currentlyRead;
 
-            const response = await fetch('/api/Analytics/SetReadStatus', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
-                },
-                body: JSON.stringify({ id: id, isRead: nextRead })
-            });
-
-            if (!response.ok) {
-                alert('Failed to update read status.');
+            if (!await window.tntAnalytics.setReadStatus(id, nextRead)) {
                 return;
             }
 

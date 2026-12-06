@@ -122,13 +122,12 @@ public class AuthenticatedClient(Uri baseUri, JWT jwt, string? analyticsQueueDir
         ArgumentNullException.ThrowIfNull(analyticDtos);
         if (analyticDtos.Count == 0) return new DtoResponse<int>(0);
 
-        RestRequest request = new RestRequest(Endpoint.AddAnalytics.uri, Method.Post)
-          .AddHeader("Authorization", jwt.ToAuthToken)
-          .AddJsonBody(analyticDtos);
-        RestResponse response = client.Execute(request);
-
         try
         {
+            RestRequest request = new RestRequest(Endpoint.AddAnalytics.uri, Method.Post)
+              .AddHeader("Authorization", jwt.ToAuthToken)
+              .AddJsonBody(analyticDtos);
+            RestResponse response = client.Execute(request);
             return ProcessRestResponse<DtoResponse<int>>(response);
         }
         catch (Exception ex)
@@ -144,34 +143,37 @@ public class AuthenticatedClient(Uri baseUri, JWT jwt, string? analyticsQueueDir
     public DtoResponse<int> FlushQueuedAnalytics(Guid applicationId)
     {
         var queue = GetQueue(applicationId);
-        var queued = queue.PeekAll();
-        if (queued.Count == 0)
+        lock (queue.SyncRoot)
         {
-            return new DtoResponse<int>(0);
-        }
-
-        const int batchSize = 100;
-        var flushedCount = 0;
-
-        for (int i = 0; i < queued.Count; i += batchSize)
-        {
-            var chunk = queued.Skip(i).Take(batchSize).ToList();
-            var response = AddAnalytics(chunk.Select(x => x.Dto).ToList());
-            if (!response.IsSuccess)
+            var queued = queue.PeekAll();
+            if (queued.Count == 0)
             {
-                return new DtoResponse<int>
-                {
-                    IsSuccess = false,
-                    Data = flushedCount,
-                    Message = response.Message
-                };
+                return new DtoResponse<int>(0);
             }
 
-            queue.RemoveFiles(chunk.Select(x => x.FilePath));
-            flushedCount += chunk.Count;
-        }
+            const int batchSize = 100;
+            var flushedCount = 0;
 
-        return new DtoResponse<int>(flushedCount);
+            for (int i = 0; i < queued.Count; i += batchSize)
+            {
+                var chunk = queued.Skip(i).Take(batchSize).ToList();
+                var response = AddAnalytics(chunk.Select(x => x.Dto).ToList());
+                if (!response.IsSuccess)
+                {
+                    return new DtoResponse<int>
+                    {
+                        IsSuccess = false,
+                        Data = flushedCount,
+                        Message = response.Message
+                    };
+                }
+
+                queue.RemoveFiles(chunk.Select(x => x.FilePath));
+                flushedCount += chunk.Count;
+            }
+
+            return new DtoResponse<int>(flushedCount);
+        }
     }
 
     private AnalyticQueue GetQueue(Guid applicationId) => new(applicationId, _analyticsQueueDirectory);
