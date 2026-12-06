@@ -8,9 +8,10 @@ namespace TNT.Services.Client;
 /// <summary>
 /// Client used to access endpoints that need to be authenticated. Authentication can be done using the <see cref="Client"/>
 /// </summary>
-public class AuthenticatedClient(Uri baseUri, JWT jwt) : BaseClient(baseUri)
+public class AuthenticatedClient(Uri baseUri, JWT jwt, string? analyticsQueueDirectory = null) : BaseClient(baseUri)
 {
     private readonly JWT jwt = jwt;
+    private readonly string? _analyticsQueueDirectory = analyticsQueueDirectory;
 
     /// <summary>
     /// Gets the application info for a specific <paramref name="appId"/>
@@ -79,14 +80,51 @@ public class AuthenticatedClient(Uri baseUri, JWT jwt) : BaseClient(baseUri)
     }
 
     /// <summary>
-    /// Adds an analytics event to the system.
+    /// Adds an analytics event to the system. When <paramref name="queueOnFailure"/> is <c>true</c>, failed deliveries are persisted locally and flushed on the next successful call.
     /// </summary>
     /// <returns><see cref="DtoResponse{T}"/> containing the ID of the created analytic record</returns>
-    public DtoResponse<int> AddAnalytic(AnalyticDto analyticDto)
+    public DtoResponse<int> AddAnalytic(AnalyticDto analyticDto, bool queueOnFailure = true)
     {
-        RestRequest request = new RestRequest(Endpoint.AddAnalytic.uri, Method.Post)
+        ArgumentNullException.ThrowIfNull(analyticDto);
+
+        DtoResponse<int> result;
+        try
+        {
+            RestRequest request = new RestRequest(Endpoint.AddAnalytic.uri, Method.Post)
+              .AddHeader("Authorization", jwt.ToAuthToken)
+              .AddJsonBody(analyticDto);
+            RestResponse response = client.Execute(request);
+            result = ProcessRestResponse<DtoResponse<int>>(response);
+        }
+        catch (Exception ex)
+        {
+            result = new DtoResponse<int>(ex);
+        }
+
+        if (result.IsSuccess)
+        {
+            FlushQueuedAnalytics(analyticDto.ApplicationId);
+        }
+        else if (queueOnFailure)
+        {
+            GetQueue(analyticDto.ApplicationId).Enqueue(analyticDto);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Adds a batch of analytics events to the system in a single request.
+    /// </summary>
+    /// <returns><see cref="DtoResponse{T}"/> containing the number of created analytic records.</returns>
+    public DtoResponse<int> AddAnalytics(List<AnalyticDto> analyticDtos)
+    {
+        ArgumentNullException.ThrowIfNull(analyticDtos);
+        if (analyticDtos.Count == 0) return new DtoResponse<int>(0);
+
+        RestRequest request = new RestRequest(Endpoint.AddAnalytics.uri, Method.Post)
           .AddHeader("Authorization", jwt.ToAuthToken)
-          .AddJsonBody(analyticDto);
+          .AddJsonBody(analyticDtos);
         RestResponse response = client.Execute(request);
 
         try
@@ -98,4 +136,43 @@ public class AuthenticatedClient(Uri baseUri, JWT jwt) : BaseClient(baseUri)
             return new DtoResponse<int>(ex);
         }
     }
+
+    /// <summary>
+    /// Flushes any locally queued analytics events for <paramref name="applicationId"/> to the service in batches.
+    /// </summary>
+    /// <returns><see cref="DtoResponse{T}"/> containing the number of events successfully flushed.</returns>
+    public DtoResponse<int> FlushQueuedAnalytics(Guid applicationId)
+    {
+        var queue = GetQueue(applicationId);
+        var queued = queue.PeekAll();
+        if (queued.Count == 0)
+        {
+            return new DtoResponse<int>(0);
+        }
+
+        const int batchSize = 100;
+        var flushedCount = 0;
+
+        for (int i = 0; i < queued.Count; i += batchSize)
+        {
+            var chunk = queued.Skip(i).Take(batchSize).ToList();
+            var response = AddAnalytics(chunk.Select(x => x.Dto).ToList());
+            if (!response.IsSuccess)
+            {
+                return new DtoResponse<int>
+                {
+                    IsSuccess = false,
+                    Data = flushedCount,
+                    Message = response.Message
+                };
+            }
+
+            queue.RemoveFiles(chunk.Select(x => x.FilePath));
+            flushedCount += chunk.Count;
+        }
+
+        return new DtoResponse<int>(flushedCount);
+    }
+
+    private AnalyticQueue GetQueue(Guid applicationId) => new(applicationId, _analyticsQueueDirectory);
 }

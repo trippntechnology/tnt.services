@@ -16,7 +16,17 @@ public class Analytic
     /// <summary>
     /// Gets or sets the timestamp when the event occurred in UTC.
     /// </summary>
-    public DateTime Timestamp { get; set; }
+    public DateTimeOffset Timestamp { get; set; }
+
+    /// <summary>
+    /// Gets or sets the application identifier associated with the event.
+    /// </summary>
+    public Guid ApplicationId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional licensee identifier associated with the event.
+    /// </summary>
+    public Guid? LicenseeId { get; set; }
 
     /// <summary>
     /// Gets or sets the type or category of the event.
@@ -27,4 +37,9 @@ public class Analytic
     /// Gets or sets additional event metadata stored as JSON.
     /// </summary>
     public string Metadata { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets whether this analytic entry has been marked as read.
+    /// </summary>
+    public bool IsRead { get; set; }
 }

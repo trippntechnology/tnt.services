@@ -126,6 +126,8 @@ public class V2Controller(ApplicationDbContext dbContext) : BaseController
             var analytic = new Analytic()
             {
                 Timestamp = dto.Timestamp,
+                ApplicationId = dto.ApplicationId,
+                LicenseeId = dto.LicenseeId,
                 EventType = dto.EventType,
                 Metadata = System.Text.Json.JsonSerializer.Serialize(dto.Metadata)
             };
@@ -134,6 +136,37 @@ public class V2Controller(ApplicationDbContext dbContext) : BaseController
             _dbContext.SaveChanges();
 
             return new DtoResponse<int>(analytic.Id);
+        }
+        catch (Exception ex)
+        {
+            return new DtoResponse<int>(ex);
+        }
+    }
+
+    /// <summary>
+    /// Adds a batch of analytics events.
+    /// </summary>
+    [HttpPost]
+    public DtoResponse<int> AddAnalytics([FromBody] List<AnalyticDto> dtos)
+    {
+        try
+        {
+            if (dtos == null) throw new ArgumentNullException(nameof(dtos));
+            if (dtos.Count == 0) return new DtoResponse<int>(0);
+
+            var analytics = dtos.Select(dto => new Analytic()
+            {
+                Timestamp = dto.Timestamp,
+                ApplicationId = dto.ApplicationId,
+                LicenseeId = dto.LicenseeId,
+                EventType = dto.EventType,
+                Metadata = System.Text.Json.JsonSerializer.Serialize(dto.Metadata)
+            }).ToList();
+
+            _dbContext.Analytics.AddRange(analytics);
+            _dbContext.SaveChanges();
+
+            return new DtoResponse<int>(analytics.Count);
         }
         catch (Exception ex)
         {

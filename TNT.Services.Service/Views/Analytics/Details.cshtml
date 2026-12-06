@@ -1,4 +1,4 @@
-@model TNT.Services.Service.Models.Entities.Analytic
+@model TNT.Services.Service.Models.AnalyticPlus
 @using System.Text.Json
 
 @{
@@ -6,6 +6,8 @@
 }
 
 <h1>Analytic Details</h1>
+
+@Html.AntiForgeryToken()
 
 <div>
     <h4>Event Information</h4>
@@ -21,13 +23,54 @@
             @Html.DisplayNameFor(model => model.Timestamp)
         </dt>
         <dd class="col-sm-10">
-            @Html.DisplayFor(model => model.Timestamp)
+            <time class="local-datetime" datetime="@Model.Timestamp.ToString("O")">@Model.Timestamp.ToLocalTime().ToString("g")</time>
         </dd>
         <dt class="col-sm-2">
             @Html.DisplayNameFor(model => model.EventType)
         </dt>
         <dd class="col-sm-10">
             @Html.DisplayFor(model => model.EventType)
+        </dd>
+        <dt class="col-sm-2">
+            @Html.DisplayNameFor(model => model.ApplicationName)
+        </dt>
+        <dd class="col-sm-10">
+            @if (!string.IsNullOrEmpty(Model.ApplicationName))
+            {
+                @($"{Model.ApplicationName} ({Model.ApplicationId})")
+            }
+            else if (Model.ApplicationId != Guid.Empty)
+            {
+                @Model.ApplicationId
+            }
+        </dd>
+        <dt class="col-sm-2">
+            @Html.DisplayNameFor(model => model.LicenseeName)
+        </dt>
+        <dd class="col-sm-10">
+            @if (!string.IsNullOrEmpty(Model.LicenseeName))
+            {
+                @($"{Model.LicenseeName} ({Model.LicenseeId})")
+            }
+            else if (Model.LicenseeId.HasValue && Model.LicenseeId.Value != Guid.Empty)
+            {
+                @Model.LicenseeId
+            }
+        </dd>
+        <dt class="col-sm-2">
+            Status
+        </dt>
+        <dd class="col-sm-10">
+            <span id="readStatusBadge" class="badge @(Model.IsRead ? "bg-secondary" : "bg-primary")">
+                @(Model.IsRead ? "Read" : "Unread")
+            </span>
+            <button type="button"
+                    id="toggleReadBtn"
+                    class="btn btn-outline-secondary btn-sm ms-2"
+                    data-id="@Model.Id"
+                    data-is-read="@Model.IsRead.ToString().ToLowerInvariant()">
+                @(Model.IsRead ? "Mark Unread" : "Mark Read")
+            </button>
         </dd>
         <dt class="col-sm-2">
             @Html.DisplayNameFor(model => model.Metadata)
@@ -40,7 +83,7 @@
                     {
                         var jsonDoc = JsonDocument.Parse(Model.Metadata);
                         var root = jsonDoc.RootElement;
-                        
+
                         if (root.ValueKind == JsonValueKind.Object)
                         {
                             <dl class="row">
@@ -73,3 +116,42 @@
 <div>
     <a asp-action="Index">Back to List</a>
 </div>
+
+@section Scripts {
+    <script>
+        document.querySelectorAll('time.local-datetime').forEach(el => {
+            const dt = new Date(el.getAttribute('datetime'));
+            if (!isNaN(dt)) {
+                el.textContent = dt.toLocaleString();
+            }
+        });
+
+        document.getElementById('toggleReadBtn').addEventListener('click', async function () {
+            const id = parseInt(this.dataset.id, 10);
+            const currentlyRead = this.dataset.isRead === 'true';
+            const nextRead = !currentlyRead;
+
+            const response = await fetch('/api/Analytics/SetReadStatus', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+                },
+                body: JSON.stringify({ id: id, isRead: nextRead })
+            });
+
+            if (!response.ok) {
+                alert('Failed to update read status.');
+                return;
+            }
+
+            this.dataset.isRead = nextRead.toString();
+            this.textContent = nextRead ? 'Mark Unread' : 'Mark Read';
+
+            const badge = document.getElementById('readStatusBadge');
+            badge.textContent = nextRead ? 'Read' : 'Unread';
+            badge.classList.toggle('bg-secondary', nextRead);
+            badge.classList.toggle('bg-primary', !nextRead);
+        });
+    </script>
+}

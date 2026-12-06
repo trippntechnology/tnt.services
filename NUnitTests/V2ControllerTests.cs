@@ -200,7 +200,9 @@ public class V2ControllerTests : ContextDependentTests
     mockContext.Setup(m => m.SaveChanges()).Returns(1);
 
     var sut = new V2Controller(mockContext.Object);
-    var analyticDto = new AnalyticDto("ApplicationStart")
+    var appId = Guid.NewGuid();
+    var licenseeId = Guid.NewGuid();
+    var analyticDto = new AnalyticDto("ApplicationStart", appId, licenseeId)
     {
       Metadata = new Dictionary<string, string> { { "version", "1.0" }, { "platform", "Windows" } }
     };
@@ -210,7 +212,63 @@ public class V2ControllerTests : ContextDependentTests
     Assert.That(result.IsSuccess, Is.True);
     Assert.That(capturedAnalytic, Is.Not.Null);
     Assert.That(capturedAnalytic!.EventType, Is.EqualTo("ApplicationStart"));
+    Assert.That(capturedAnalytic.ApplicationId, Is.EqualTo(appId));
+    Assert.That(capturedAnalytic.LicenseeId, Is.EqualTo(licenseeId));
+    Assert.That(capturedAnalytic.Timestamp, Is.EqualTo(analyticDto.Timestamp));
     Assert.That(capturedAnalytic.Metadata, Does.Contain("version"));
     Assert.That(capturedAnalytic.Metadata, Does.Contain("Windows"));
+  }
+
+  [Test]
+  public void AddAnalytics_Valid_AddsAllAndSaves()
+  {
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    var captured = new List<Analytic>();
+    var mockAnalyticsDbSet = GetDbSet(new List<Analytic>());
+
+    mockContext.Setup(m => m.Analytics).Returns(mockAnalyticsDbSet);
+    mockContext.Setup(m => m.Analytics.AddRange(It.IsAny<IEnumerable<Analytic>>()))
+      .Callback<IEnumerable<Analytic>>(items => captured.AddRange(items));
+    mockContext.Setup(m => m.SaveChanges()).Returns(2);
+
+    var sut = new V2Controller(mockContext.Object);
+    var appId = Guid.NewGuid();
+    var dtos = new List<AnalyticDto>
+    {
+      new("Event1", appId),
+      new("Event2", appId)
+    };
+
+    var result = sut.AddAnalytics(dtos);
+
+    Assert.That(result.IsSuccess, Is.True);
+    Assert.That(result.Data, Is.EqualTo(2));
+    Assert.That(captured, Has.Count.EqualTo(2));
+    mockContext.Verify(m => m.SaveChanges(), Times.Once);
+  }
+
+  [Test]
+  public void AddAnalytics_EmptyList_ReturnsZeroWithoutSaving()
+  {
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    var sut = new V2Controller(mockContext.Object);
+
+    var result = sut.AddAnalytics([]);
+
+    Assert.That(result.IsSuccess, Is.True);
+    Assert.That(result.Data, Is.EqualTo(0));
+    mockContext.Verify(m => m.SaveChanges(), Times.Never);
+  }
+
+  [Test]
+  public void AddAnalytics_NullList_ReturnsFailure()
+  {
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    var sut = new V2Controller(mockContext.Object);
+
+    var result = sut.AddAnalytics(null!);
+
+    Assert.That(result.IsSuccess, Is.False);
+    Assert.That(result.Message, Does.Contain("ArgumentNullException"));
   }
 }

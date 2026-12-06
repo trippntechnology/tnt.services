@@ -45,6 +45,9 @@
                 <button type="button" id="generateCipherBtn" class="btn btn-secondary">Generate Cipher Key &amp; IV</button>
                 <button type="button" id="exportCipherBtn" class="btn btn-outline-secondary">Export JSON</button>
         </div>
+        <div class="alert alert-warning mt-3 mb-0 py-2 small" role="alert">
+          <strong>Warning:</strong> Generating a new Cipher Key &amp; IV will invalidate any existing encrypted license keys for this application once saved.
+        </div>
         <div class="form-group" style="padding-top: 20px">
           <input type="submit" value="Save" class="btn btn-primary" />
         </div>
@@ -71,6 +74,12 @@
         const secret = document.getElementById('Secret').value;
         if (!secret) {
           alert('Please enter a Secret value first');
+          return;
+        }
+
+        const existingIV = document.getElementById('CipherIV').value;
+        const existingKey = document.getElementById('CipherKey').value;
+        if ((existingIV || existingKey) && !confirm('Generating a new Cipher Key & IV will invalidate any existing encrypted license keys once saved. Continue?')) {
           return;
         }
 

@@ -77,11 +77,10 @@ internal class Program
 
       // Example 1: Application Start Event
       Console.Write("Calling AddAnalytic with 'ApplicationStart' event ... ");
-      var analyticsStartDto = new AnalyticDto("ApplicationStart")
+      var analyticsStartDto = new AnalyticDto("ApplicationStart", appId, licenseeId)
       {
         Metadata = new Dictionary<string, string>
         {
-          { "applicationId", appId.ToString() },
           { "os", "Windows" },
           { "osVersion", "10.0.19045" },
           { "appVersion", "2.3.1" }
@@ -96,11 +95,10 @@ internal class Program
 
       // Example 2: Feature Usage Event
       Console.Write("Calling AddAnalytic with 'FeatureUsed' event ... ");
-      var analyticsFeatureDto = new AnalyticDto("FeatureUsed")
+      var analyticsFeatureDto = new AnalyticDto("FeatureUsed", appId, licenseeId)
       {
         Metadata = new Dictionary<string, string>
         {
-          { "userId", licenseeId.ToString() },
           { "featureName", "ExportReport" },
           { "duration", "1250" },
           { "success", "true" },
@@ -116,7 +114,7 @@ internal class Program
 
       // Example 3: Error Event
       Console.Write("Calling AddAnalytic with 'Error' event ... ");
-      var analyticsErrorDto = new AnalyticDto("Error")
+      var analyticsErrorDto = new AnalyticDto("Error", appId, licenseeId)
       {
         Metadata = new Dictionary<string, string>
         {
