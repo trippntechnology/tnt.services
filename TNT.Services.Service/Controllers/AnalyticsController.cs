@@ -19,7 +19,7 @@ public class AnalyticsController : Controller
     }
 
     // GET: Analytics
-    public IActionResult Index(string? eventType = null, bool showAll = false)
+    public IActionResult Index(string? eventType = null, bool showAll = false, int? selectedId = null)
     {
         IQueryable<Analytic> query = _context.Analytics;
 
@@ -45,6 +45,27 @@ public class AnalyticsController : Controller
 
         var items = analytics.Select(a => CreateAnalyticPlus(a, applications, licensees)).ToList();
 
+        AnalyticPlus? selectedAnalytic = null;
+        if (selectedId.HasValue)
+        {
+            var selected = _context.Analytics.FirstOrDefault(m => m.Id == selectedId.Value);
+            if (selected != null)
+            {
+                if (!selected.IsRead)
+                {
+                    selected.IsRead = true;
+                    _context.SaveChanges();
+                    var listItem = items.FirstOrDefault(i => i.Id == selected.Id);
+                    if (listItem != null)
+                    {
+                        listItem.IsRead = true;
+                    }
+                }
+
+                selectedAnalytic = BuildAnalyticPlus(selected);
+            }
+        }
+
         // Get distinct event types for the filter dropdown
         var eventTypes = _context.Analytics
             .Select(a => a.EventType)
@@ -56,6 +77,8 @@ public class AnalyticsController : Controller
         ViewBag.EventTypes = eventTypes;
         ViewBag.SelectedEventType = eventType;
         ViewBag.ShowAll = showAll;
+        ViewBag.SelectedId = selectedId;
+        ViewBag.SelectedAnalytic = selectedAnalytic;
 
         return View(items);
     }
@@ -118,27 +141,8 @@ public class AnalyticsController : Controller
         return item;
     }
 
-    // GET: Analytics/Details/5
-    public IActionResult Details(int? id)
+    private AnalyticPlus BuildAnalyticPlus(Analytic analytic)
     {
-        if (id == null)
-        {
-            return NotFound();
-        }
-
-        var analytic = _context.Analytics
-            .FirstOrDefault(m => m.Id == id);
-        if (analytic == null)
-        {
-            return NotFound();
-        }
-
-        if (!analytic.IsRead)
-        {
-            analytic.IsRead = true;
-            _context.SaveChanges();
-        }
-
         var (resolvedAppId, resolvedLicenseeId) = ResolveIds(analytic);
         var appName = resolvedAppId.HasValue
             ? _context.Application.Where(a => a.ID == resolvedAppId.Value).Select(a => a.Name).FirstOrDefault() ?? string.Empty
@@ -150,8 +154,37 @@ public class AnalyticsController : Controller
         var item = new AnalyticPlus(analytic, appName, licenseeName);
         if (resolvedAppId.HasValue) item.ApplicationId = resolvedAppId.Value;
         if (resolvedLicenseeId.HasValue) item.LicenseeId = resolvedLicenseeId.Value;
+        return item;
+    }
 
-        return View(item);
+    // GET: Analytics/Details/5
+    public IActionResult Details(int? id)
+    {
+        if (id == null)
+        {
+            return NotFound();
+        }
+
+        return RedirectToAction(nameof(Index), new { selectedId = id });
+    }
+
+    // GET: Analytics/DetailsPartial/5
+    [HttpGet]
+    public IActionResult DetailsPartial(int id)
+    {
+        var analytic = _context.Analytics.FirstOrDefault(m => m.Id == id);
+        if (analytic == null)
+        {
+            return NotFound();
+        }
+
+        if (!analytic.IsRead)
+        {
+            analytic.IsRead = true;
+            _context.SaveChanges();
+        }
+
+        return PartialView("_AnalyticDetails", BuildAnalyticPlus(analytic));
     }
 
     public record SetAnalyticReadRequest(int Id, bool IsRead);

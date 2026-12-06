@@ -1,8 +1,11 @@
 @model IEnumerable<TNT.Services.Service.Models.AnalyticPlus>
+@using TNT.Services.Service.Models
 
 @{
     ViewData["Title"] = "Analytics";
     bool showAll = ViewBag.ShowAll == true;
+    int? selectedId = ViewBag.SelectedId as int?;
+    var selectedAnalytic = ViewBag.SelectedAnalytic as AnalyticPlus;
 }
 
 <h1>Analytics</h1>
@@ -11,6 +14,7 @@
 
 <div class="mb-3 d-flex flex-wrap justify-content-between align-items-end gap-3">
     <form method="get" class="row g-3 align-items-end flex-grow-1">
+        <input type="hidden" name="selectedId" id="filterSelectedId" value="@selectedId" />
         <div class="col-md-5">
             <label for="eventTypeFilter" class="form-label">Filter by Event Type</label>
             <select id="eventTypeFilter" name="eventType" class="form-select">
@@ -40,87 +44,88 @@
     </form>
 </div>
 
-<table class="table table-striped">
-    <thead>
-        <tr>
-            <th>
-                @Html.DisplayNameFor(model => model.Id)
-            </th>
-            <th>
-                @Html.DisplayNameFor(model => model.Timestamp)
-            </th>
-            <th>
-                @Html.DisplayNameFor(model => model.EventType)
-            </th>
-            <th>
-                @Html.DisplayNameFor(model => model.ApplicationName)
-            </th>
-            <th>
-                @Html.DisplayNameFor(model => model.LicenseeName)
-            </th>
-            <th>Actions</th>
-        </tr>
-    </thead>
-    <tbody>
-        @foreach (var item in Model)
-        {
-            <tr class="@(item.IsRead ? "table-secondary text-muted" : "")" data-analytic-id="@item.Id">
-                <td>
-                    @Html.DisplayFor(modelItem => item.Id)
-                </td>
-                <td>
-                    <time class="local-datetime" datetime="@item.Timestamp.ToString("O")">@item.Timestamp.ToLocalTime().ToString("g")</time>
-                </td>
-                <td>
-                    @Html.DisplayFor(modelItem => item.EventType)
-                </td>
-                <td>
-                    @Html.DisplayFor(modelItem => item.ApplicationName)
-                </td>
-                <td>
-                    @Html.DisplayFor(modelItem => item.LicenseeName)
-                </td>
-                <td>
-                    <a asp-action="Details" asp-route-id="@item.Id">View</a> |
-                    <button type="button"
-                            class="btn btn-link btn-sm p-0 align-baseline toggle-read-btn"
-                            data-id="@item.Id"
-                            data-is-read="@item.IsRead.ToString().ToLowerInvariant()">
-                        @(item.IsRead ? "Mark Unread" : "Mark Read")
-                    </button>
-                </td>
-            </tr>
-        }
-    </tbody>
-</table>
+<div class="row g-3">
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-body p-0" style="max-height: calc(100vh - 240px); overflow-y: auto;">
+                @if (!Model.Any())
+                {
+                    <div class="p-4 text-center text-muted">
+                        No analytics events found.
+                    </div>
+                }
+                else
+                {
+                    <table class="table table-hover table-sm mb-0" id="analyticsListTable">
+                        <thead class="table-light sticky-top">
+                            <tr>
+                                <th>Event</th>
+                                <th>App / Licensee</th>
+                                <th class="text-end">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in Model)
+                            {
+                                bool isSelected = selectedId == item.Id;
+                                var rowClass = isSelected
+                                    ? "table-primary"
+                                    : (item.IsRead ? "table-secondary text-muted" : "");
+
+                                <tr class="analytic-row @rowClass" data-analytic-id="@item.Id" style="cursor: pointer;">
+                                    <td>
+                                        <div class="fw-semibold">@Html.DisplayFor(modelItem => item.EventType)</div>
+                                        <small class="text-muted">
+                                            #@item.Id &middot;
+                                            <time class="local-datetime" datetime="@item.Timestamp.ToString("O")">@item.Timestamp.ToLocalTime().ToString("g")</time>
+                                        </small>
+                                    </td>
+                                    <td>
+                                        <div>@Html.DisplayFor(modelItem => item.ApplicationName)</div>
+                                        <small class="text-muted">@Html.DisplayFor(modelItem => item.LicenseeName)</small>
+                                    </td>
+                                    <td class="text-end align-middle text-nowrap">
+                                        <button type="button"
+                                                class="btn btn-link btn-sm p-0 align-baseline toggle-read-btn"
+                                                data-id="@item.Id"
+                                                data-is-read="@item.IsRead.ToString().ToLowerInvariant()">
+                                            @(item.IsRead ? "Mark Unread" : "Mark Read")
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div id="analyticDetailsPane">
+            @if (selectedAnalytic != null)
+            {
+                @await Html.PartialAsync("_AnalyticDetails", selectedAnalytic)
+            }
+            else
+            {
+                <div class="card">
+                    <div class="card-body text-center text-muted py-5">
+                        Select an analytic event from the list to view its details.
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
 
 @section Scripts {
     <script src="~/js/analytics.js" asp-append-version="true"></script>
     <script>
         window.tntAnalytics.formatLocalTimestamps();
-
-        const showAll = @(showAll.ToString().ToLowerInvariant());
-        document.querySelectorAll('.toggle-read-btn').forEach(btn => {
-            btn.addEventListener('click', async function () {
-                const id = parseInt(this.dataset.id, 10);
-                const currentlyRead = this.dataset.isRead === 'true';
-                const nextRead = !currentlyRead;
-
-                if (!await window.tntAnalytics.setReadStatus(id, nextRead)) {
-                    return;
-                }
-
-                const row = this.closest('tr');
-                if (!showAll && nextRead) {
-                    row.remove();
-                    return;
-                }
-
-                this.dataset.isRead = nextRead.toString();
-                this.textContent = nextRead ? 'Mark Unread' : 'Mark Read';
-                row.classList.toggle('table-secondary', nextRead);
-                row.classList.toggle('text-muted', nextRead);
-            });
+        window.tntAnalytics.initIndex({
+            showAll: @(showAll.ToString().ToLowerInvariant()),
+            selectedId: @(selectedId.HasValue ? selectedId.Value.ToString() : "null")
         });
     </script>
 }

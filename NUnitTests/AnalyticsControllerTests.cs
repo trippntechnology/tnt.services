@@ -68,18 +68,90 @@ public class AnalyticsControllerTests : ContextDependentTests
   }
 
   [Test]
-  public void Details_Unread_MarksAsReadAndSaves()
+  public void Details_ValidId_RedirectsToIndexWithSelectedId()
+  {
+    var sut = CreateController([], out _);
+
+    var result = sut.Details(5) as RedirectToActionResult;
+
+    Assert.That(result, Is.Not.Null);
+    Assert.That(result!.ActionName, Is.EqualTo(nameof(AnalyticsController.Index)));
+    Assert.That(result.RouteValues?["selectedId"], Is.EqualTo(5));
+  }
+
+  [Test]
+  public void Details_NullId_ReturnsNotFound()
+  {
+    var sut = CreateController([], out _);
+
+    Assert.That(sut.Details(null), Is.InstanceOf<NotFoundResult>());
+  }
+
+  [Test]
+  public void DetailsPartial_Unread_MarksAsReadAndSaves()
   {
     var analytic = new Analytic { Id = 1, EventType = "A", IsRead = false, Timestamp = DateTimeOffset.UtcNow };
     var sut = CreateController([analytic], out var mockContext);
 
-    var result = sut.Details(1) as ViewResult;
+    var result = sut.DetailsPartial(1) as PartialViewResult;
     var model = result?.Model as AnalyticPlus;
 
+    Assert.That(result, Is.Not.Null);
+    Assert.That(result!.ViewName, Is.EqualTo("_AnalyticDetails"));
     Assert.That(model, Is.Not.Null);
     Assert.That(analytic.IsRead, Is.True);
     Assert.That(model!.IsRead, Is.True);
     mockContext.Verify(m => m.SaveChanges(), Times.Once);
+  }
+
+  [Test]
+  public void DetailsPartial_MissingId_ReturnsNotFound()
+  {
+    var sut = CreateController([], out _);
+    Assert.That(sut.DetailsPartial(999), Is.InstanceOf<NotFoundResult>());
+  }
+
+  [Test]
+  public void DetailsPartial_AlreadyRead_DoesNotSaveAgain()
+  {
+    var analytic = new Analytic { Id = 1, EventType = "A", IsRead = true, Timestamp = DateTimeOffset.UtcNow };
+    var sut = CreateController([analytic], out var mockContext);
+
+    var result = sut.DetailsPartial(1) as PartialViewResult;
+
+    Assert.That(result, Is.Not.Null);
+    mockContext.Verify(m => m.SaveChanges(), Times.Never);
+  }
+
+  [Test]
+  public void Index_WithSelectedId_MarksAsReadAndSetsViewBagSelectedAnalytic()
+  {
+    var analytic = new Analytic { Id = 7, EventType = "A", IsRead = false, Timestamp = DateTimeOffset.UtcNow };
+    var sut = CreateController([analytic], out var mockContext);
+
+    var result = sut.Index(selectedId: 7) as ViewResult;
+    var model = result?.Model as List<AnalyticPlus>;
+    var selected = result?.ViewData["SelectedAnalytic"] as AnalyticPlus;
+
+    Assert.That(model, Is.Not.Null);
+    Assert.That(model![0].IsRead, Is.True);
+    Assert.That(selected, Is.Not.Null);
+    Assert.That(selected!.Id, Is.EqualTo(7));
+    Assert.That(selected.IsRead, Is.True);
+    Assert.That(analytic.IsRead, Is.True);
+    mockContext.Verify(m => m.SaveChanges(), Times.Once);
+  }
+
+  [Test]
+  public void Index_WithMissingSelectedId_LeavesSelectedAnalyticNull()
+  {
+    var sut = CreateController([], out _);
+
+    var result = sut.Index(selectedId: 999) as ViewResult;
+
+    Assert.That(result, Is.Not.Null);
+    Assert.That(result!.ViewData["SelectedId"], Is.EqualTo(999));
+    Assert.That(result.ViewData["SelectedAnalytic"], Is.Null);
   }
 
   [Test]
@@ -147,25 +219,7 @@ public class AnalyticsControllerTests : ContextDependentTests
     Assert.That(model[2].ApplicationName, Is.Empty);
   }
 
-  [Test]
-  public void Details_NullOrMissingId_ReturnsNotFound()
-  {
-    var sut = CreateController([], out _);
-    Assert.That(sut.Details(null), Is.InstanceOf<NotFoundResult>());
-    Assert.That(sut.Details(999), Is.InstanceOf<NotFoundResult>());
-  }
 
-  [Test]
-  public void Details_AlreadyRead_DoesNotSaveAgain()
-  {
-    var analytic = new Analytic { Id = 1, EventType = "A", IsRead = true, Timestamp = DateTimeOffset.UtcNow };
-    var sut = CreateController([analytic], out var mockContext);
-
-    var result = sut.Details(1) as ViewResult;
-
-    Assert.That(result, Is.Not.Null);
-    mockContext.Verify(m => m.SaveChanges(), Times.Never);
-  }
 
   [TestCase(0)]
   [TestCase(-5)]

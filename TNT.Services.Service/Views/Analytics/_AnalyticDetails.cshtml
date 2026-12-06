@@ -1,0 +1,106 @@
+@model TNT.Services.Service.Models.AnalyticPlus
+@using System.Text.Json
+
+<div class="card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h5 class="mb-0">Event #@Model.Id &mdash; @Model.EventType</h5>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <span id="readStatusBadge" class="badge @(Model.IsRead ? "bg-secondary" : "bg-primary")">
+                @(Model.IsRead ? "Read" : "Unread")
+            </span>
+            <button type="button"
+                    id="toggleReadBtn"
+                    class="btn btn-outline-secondary btn-sm"
+                    data-id="@Model.Id"
+                    data-is-read="@Model.IsRead.ToString().ToLowerInvariant()">
+                @(Model.IsRead ? "Mark Unread" : "Mark Read")
+            </button>
+        </div>
+    </div>
+    <div class="card-body">
+        <dl class="row mb-0">
+            <dt class="col-sm-3">
+                @Html.DisplayNameFor(model => model.Id)
+            </dt>
+            <dd class="col-sm-9">
+                @Html.DisplayFor(model => model.Id)
+            </dd>
+            <dt class="col-sm-3">
+                @Html.DisplayNameFor(model => model.Timestamp)
+            </dt>
+            <dd class="col-sm-9">
+                <time class="local-datetime" datetime="@Model.Timestamp.ToString("O")">@Model.Timestamp.ToLocalTime().ToString("g")</time>
+            </dd>
+            <dt class="col-sm-3">
+                @Html.DisplayNameFor(model => model.EventType)
+            </dt>
+            <dd class="col-sm-9">
+                @Html.DisplayFor(model => model.EventType)
+            </dd>
+            <dt class="col-sm-3">
+                @Html.DisplayNameFor(model => model.ApplicationName)
+            </dt>
+            <dd class="col-sm-9">
+                @if (!string.IsNullOrEmpty(Model.ApplicationName))
+                {
+                    @($"{Model.ApplicationName} ({Model.ApplicationId})")
+                }
+                else if (Model.ApplicationId != Guid.Empty)
+                {
+                    @Model.ApplicationId
+                }
+            </dd>
+            <dt class="col-sm-3">
+                @Html.DisplayNameFor(model => model.LicenseeName)
+            </dt>
+            <dd class="col-sm-9">
+                @if (!string.IsNullOrEmpty(Model.LicenseeName))
+                {
+                    @($"{Model.LicenseeName} ({Model.LicenseeId})")
+                }
+                else if (Model.LicenseeId.HasValue && Model.LicenseeId.Value != Guid.Empty)
+                {
+                    @Model.LicenseeId
+                }
+            </dd>
+            <dt class="col-sm-3">
+                @Html.DisplayNameFor(model => model.Metadata)
+            </dt>
+            <dd class="col-sm-9 mb-0">
+                @if (!string.IsNullOrEmpty(Model.Metadata))
+                {
+                    try
+                    {
+                        var jsonDoc = JsonDocument.Parse(Model.Metadata);
+                        var root = jsonDoc.RootElement;
+
+                        if (root.ValueKind == JsonValueKind.Object)
+                        {
+                            <dl class="row mb-0">
+                                @foreach (var property in root.EnumerateObject())
+                                {
+                                    <dt class="col-sm-4 text-break">@property.Name</dt>
+                                    <dd class="col-sm-8 text-break">@property.Value.GetRawText()</dd>
+                                }
+                            </dl>
+                        }
+                        else
+                        {
+                            <pre class="mb-0">@Model.Metadata</pre>
+                        }
+                    }
+                    catch
+                    {
+                        <pre class="mb-0">@Model.Metadata</pre>
+                    }
+                }
+                else
+                {
+                    <span class="text-muted">No metadata</span>
+                }
+            </dd>
+        </dl>
+    </div>
+</div>
