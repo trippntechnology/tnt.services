@@ -46,6 +46,8 @@ namespace TNT.Services.Service
                 var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
                 try
                 {
+                    app.Logger.LogInformation("Applying database migrations");
+                    await dbContext.Database.MigrateAsync();
                     app.Logger.LogInformation("Seeding database");
                     await SeedData.InitializeAsync(scope.ServiceProvider, app.Logger);
                 }
