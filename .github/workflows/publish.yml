@@ -33,3 +33,11 @@ jobs:
       run: dotnet nuget push "TNT.Services.Client\bin\Release\*.nupkg" --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
     - name: Publish Models
       run: dotnet nuget push "TNT.Services.Models\bin\Release\*.nupkg" --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+    - name: Publish Service
+      run: dotnet publish TNT.Services.Service\TNT.Services.Service.csproj --configuration Release --runtime win-x86 --no-self-contained --output ./publish
+    - name: Deploy to Azure Web App
+      uses: azure/webapps-deploy@v3
+      with:
+        app-name: 'TNTAppService'
+        publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+        package: ./publish
