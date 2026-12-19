@@ -95,7 +95,7 @@ public static class LicenseKeyHelper
       return new DtoResponse<LicenseeInfoDto>
       {
         IsSuccess = false,
-        ErrorCode = ErrorCode.Unauthorized,
+        ErrorCode = authResponse.ErrorCode == ErrorCode.None ? ErrorCode.Unauthorized : authResponse.ErrorCode,
         Message = string.IsNullOrEmpty(authResponse.Message) ? "Authorization failed." : authResponse.Message
       };
     }
@@ -137,7 +137,7 @@ public static class LicenseKeyHelper
       return new DtoResponse<LicenseeInfoDto>
       {
         IsSuccess = false,
-        ErrorCode = ErrorCode.Unauthorized,
+        ErrorCode = authResponse.ErrorCode == ErrorCode.None ? ErrorCode.Unauthorized : authResponse.ErrorCode,
         Message = string.IsNullOrEmpty(authResponse.Message) ? "Authorization failed." : authResponse.Message
       };
     }

@@ -239,7 +239,9 @@ public class LicenseesController : Controller
       return BadRequest("LicenseeId is required.");
     }
 
-    var licensee = _context.Licensee.FirstOrDefault(l => l.ID == request.LicenseeId);
+    var licensee = _context.Licensee.FirstOrDefault(l =>
+      l.ID == request.LicenseeId &&
+      (request.ApplicationId == Guid.Empty || l.ApplicationId == request.ApplicationId));
     if (licensee == null)
     {
       return NotFound("Licensee not found.");
@@ -247,6 +249,8 @@ public class LicenseesController : Controller
 
     licensee.RegisteredOn = null;
     _context.SaveChanges();
+
+    _logger.LogInformation("Reset registration for licensee {LicenseeId} (ApplicationId: {ApplicationId}).", licensee.ID, licensee.ApplicationId);
 
     return Ok();
   }

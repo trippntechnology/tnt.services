@@ -1,6 +1,10 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Moq;
 using System.Diagnostics.CodeAnalysis;
+using System.Security.Claims;
 using TNT.Services.Models;
 using TNT.Services.Models.Dto;
 using TNT.Services.Models.Request;
@@ -176,26 +180,66 @@ public class V2ControllerTests : ContextDependentTests
     Assert.That(result.Data.RegisteredOn, Is.EqualTo(registeredOn));
   }
 
+  private sealed class SqliteTestScope : IDisposable
+  {
+    public SqliteConnection Connection { get; }
+    public ApplicationDbContext Context { get; }
+
+    public SqliteTestScope()
+    {
+      Connection = new SqliteConnection("DataSource=:memory:");
+      Connection.Open();
+      var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+        .UseSqlite(Connection)
+        .Options;
+      Context = new ApplicationDbContext(options);
+      Context.Database.EnsureCreated();
+    }
+
+    public void Dispose()
+    {
+      Context.Dispose();
+      Connection.Dispose();
+    }
+  }
+
+  private static SqliteTestScope CreateSqliteContext() => new();
+
+  private static void SetApplicationClaim(V2Controller controller, Guid applicationId)
+  {
+    var identity = new ClaimsIdentity([new Claim("Id", applicationId.ToString())], "Test");
+    controller.ControllerContext = new ControllerContext
+    {
+      HttpContext = new DefaultHttpContext
+      {
+        User = new ClaimsPrincipal(identity)
+      }
+    };
+  }
+
   [Test]
   public void RegisterLicense_Valid_SetsRegisteredOnAndSaves()
   {
+    var appId = Applications[0].ID;
     var licensee = new Licensee
     {
       ID = Guid.NewGuid(),
       Name = "Store 1",
-      ApplicationId = Applications[0].ID,
+      ApplicationId = appId,
       ValidUntil = DateTimeOffset.UtcNow.AddMonths(1)
     };
 
-    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
-    mockContext.Setup(m => m.Licensee).Returns(GetDbSet([licensee]));
-    mockContext.Setup(m => m.SaveChanges()).Returns(1);
+    using var resources = CreateSqliteContext();
+    resources.Context.Licensee.Add(licensee);
+    resources.Context.SaveChanges();
 
-    var sut = new V2Controller(mockContext.Object);
+    var sut = new V2Controller(resources.Context);
+    SetApplicationClaim(sut, appId);
+
     var before = DateTimeOffset.UtcNow;
     var result = sut.RegisterLicense(new RegisterLicenseRequest
     {
-      ApplicationId = Applications[0].ID,
+      ApplicationId = appId,
       LicenseeId = licensee.ID
     });
     var after = DateTimeOffset.UtcNow;
@@ -205,83 +249,174 @@ public class V2ControllerTests : ContextDependentTests
     Assert.That(result.Data, Is.Not.Null);
     Assert.That(result.Data!.IsRegistered, Is.True);
     Assert.That(result.Data.RegisteredOn, Is.InRange(before, after));
-    Assert.That(licensee.RegisteredOn, Is.Not.Null);
-    mockContext.Verify(m => m.SaveChanges(), Times.Once);
+
+    var persisted = resources.Context.Licensee.AsNoTracking().Single(l => l.ID == licensee.ID);
+    Assert.That(persisted.RegisteredOn, Is.Not.Null);
   }
 
   [Test]
   public void RegisterLicense_AlreadyRegistered_ReturnsFailure()
   {
+    var appId = Applications[0].ID;
     var licensee = new Licensee
     {
       ID = Guid.NewGuid(),
       Name = "Store 1",
-      ApplicationId = Applications[0].ID,
+      ApplicationId = appId,
       ValidUntil = DateTimeOffset.UtcNow.AddMonths(1),
       RegisteredOn = DateTimeOffset.UtcNow.AddDays(-1)
     };
 
-    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
-    mockContext.Setup(m => m.Licensee).Returns(GetDbSet([licensee]));
+    using var resources = CreateSqliteContext();
+    resources.Context.Licensee.Add(licensee);
+    resources.Context.SaveChanges();
 
-    var sut = new V2Controller(mockContext.Object);
+    var sut = new V2Controller(resources.Context);
+    SetApplicationClaim(sut, appId);
+
     var result = sut.RegisterLicense(new RegisterLicenseRequest
     {
-      ApplicationId = Applications[0].ID,
+      ApplicationId = appId,
       LicenseeId = licensee.ID
     });
 
     Assert.That(result.IsSuccess, Is.False);
     Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.LicenseAlreadyRegistered));
     Assert.That(result.Message, Does.Contain("LicenseAlreadyRegisteredException"));
-    mockContext.Verify(m => m.SaveChanges(), Times.Never);
   }
 
   [Test]
   public void RegisterLicense_Expired_ReturnsFailure()
   {
+    var appId = Applications[0].ID;
     var licensee = new Licensee
     {
       ID = Guid.NewGuid(),
       Name = "Store 1",
-      ApplicationId = Applications[0].ID,
+      ApplicationId = appId,
       ValidUntil = DateTimeOffset.UtcNow.AddDays(-1)
     };
 
-    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
-    mockContext.Setup(m => m.Licensee).Returns(GetDbSet([licensee]));
+    using var resources = CreateSqliteContext();
+    resources.Context.Licensee.Add(licensee);
+    resources.Context.SaveChanges();
 
-    var sut = new V2Controller(mockContext.Object);
+    var sut = new V2Controller(resources.Context);
+    SetApplicationClaim(sut, appId);
+
     var result = sut.RegisterLicense(new RegisterLicenseRequest
     {
-      ApplicationId = Applications[0].ID,
+      ApplicationId = appId,
       LicenseeId = licensee.ID
     });
 
     Assert.That(result.IsSuccess, Is.False);
     Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.LicenseExpired));
     Assert.That(result.Message, Does.Contain("LicenseExpiredException"));
-    Assert.That(licensee.RegisteredOn, Is.Null);
-    mockContext.Verify(m => m.SaveChanges(), Times.Never);
+
+    var persisted = resources.Context.Licensee.AsNoTracking().Single(l => l.ID == licensee.ID);
+    Assert.That(persisted.RegisteredOn, Is.Null);
+  }
+
+  [Test]
+  public void RegisterLicense_ValidThroughTodayUtc_Succeeds()
+  {
+    var appId = Applications[0].ID;
+    var licensee = new Licensee
+    {
+      ID = Guid.NewGuid(),
+      Name = "Store Today",
+      ApplicationId = appId,
+      ValidUntil = new DateTimeOffset(DateTimeOffset.UtcNow.UtcDateTime.Date, TimeSpan.Zero)
+    };
+
+    using var resources = CreateSqliteContext();
+    resources.Context.Licensee.Add(licensee);
+    resources.Context.SaveChanges();
+
+    var sut = new V2Controller(resources.Context);
+    SetApplicationClaim(sut, appId);
+
+    var result = sut.RegisterLicense(new RegisterLicenseRequest
+    {
+      ApplicationId = appId,
+      LicenseeId = licensee.ID
+    });
+
+    Assert.That(result.IsSuccess, Is.True);
+    Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.None));
   }
 
   [Test]
   public void RegisterLicense_NotFound_ReturnsFailure()
   {
-    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
-    mockContext.Setup(m => m.Licensee).Returns(GetDbSet(new List<Licensee>()));
+    var appId = Applications[0].ID;
+    using var resources = CreateSqliteContext();
 
-    var sut = new V2Controller(mockContext.Object);
+    var sut = new V2Controller(resources.Context);
+    SetApplicationClaim(sut, appId);
+
     var result = sut.RegisterLicense(new RegisterLicenseRequest
     {
-      ApplicationId = Applications[0].ID,
+      ApplicationId = appId,
       LicenseeId = Guid.NewGuid()
     });
 
     Assert.That(result.IsSuccess, Is.False);
     Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.LicenseeNotFound));
     Assert.That(result.Message, Does.Contain("LicenseeNotFoundException"));
-    mockContext.Verify(m => m.SaveChanges(), Times.Never);
+  }
+
+  [Test]
+  public void RegisterLicense_MismatchedApplicationClaim_ReturnsUnauthorized()
+  {
+    var appId = Applications[0].ID;
+    var otherAppId = Applications[1].ID;
+    var licensee = new Licensee
+    {
+      ID = Guid.NewGuid(),
+      Name = "Store 1",
+      ApplicationId = appId,
+      ValidUntil = DateTimeOffset.UtcNow.AddMonths(1)
+    };
+
+    using var resources = CreateSqliteContext();
+    resources.Context.Licensee.Add(licensee);
+    resources.Context.SaveChanges();
+
+    var sut = new V2Controller(resources.Context);
+    SetApplicationClaim(sut, otherAppId);
+
+    var result = sut.RegisterLicense(new RegisterLicenseRequest
+    {
+      ApplicationId = appId,
+      LicenseeId = licensee.ID
+    });
+
+    Assert.That(result.IsSuccess, Is.False);
+    Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.Unauthorized));
+    Assert.That(result.Message, Does.Contain("UnauthorizedAccessException"));
+
+    var persisted = resources.Context.Licensee.AsNoTracking().Single(l => l.ID == licensee.ID);
+    Assert.That(persisted.RegisteredOn, Is.Null);
+  }
+
+  [Test]
+  public void RegisterLicense_MissingApplicationClaim_ReturnsUnauthorized()
+  {
+    var appId = Applications[0].ID;
+    using var resources = CreateSqliteContext();
+
+    var sut = new V2Controller(resources.Context);
+    var result = sut.RegisterLicense(new RegisterLicenseRequest
+    {
+      ApplicationId = appId,
+      LicenseeId = Guid.NewGuid()
+    });
+
+    Assert.That(result.IsSuccess, Is.False);
+    Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.Unauthorized));
+    Assert.That(result.Message, Does.Contain("UnauthorizedAccessException"));
   }
 
   [Test]

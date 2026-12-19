@@ -33,6 +33,17 @@ public abstract class BaseClient(Uri baseUri)
         if (!response.IsSuccessful)
         {
             response.ErrorException?.Also(it => throw it);
+
+            var details = string.IsNullOrWhiteSpace(response.Content)
+                ? $"HTTP {(int)response.StatusCode} ({response.StatusCode})"
+                : $"HTTP {(int)response.StatusCode} ({response.StatusCode}): {response.Content}";
+
+            throw response.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden => new UnauthorizedAccessException(details),
+                System.Net.HttpStatusCode.BadRequest => new ArgumentException(details),
+                _ => new HttpRequestException(details)
+            };
         }
 
         var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };

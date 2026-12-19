@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using TNT.Services.Models;
 using TNT.Services.Models.Dto;
 using TNT.Services.Models.Exceptions;
@@ -18,7 +19,6 @@ namespace TNT.Services.Service.Controllers;
 [ApiController]
 public class V2Controller(ApplicationDbContext dbContext) : BaseController
 {
-    private static readonly Lock _registrationLock = new();
     private readonly ApplicationDbContext _dbContext = dbContext;
 
     /// <summary>
@@ -128,39 +128,62 @@ public class V2Controller(ApplicationDbContext dbContext) : BaseController
             if (request.ApplicationId == Guid.Empty) throw new ArgumentException("ApplicationId is required.", nameof(request));
             if (request.LicenseeId == Guid.Empty) throw new ArgumentException("LicenseeId is required.", nameof(request));
 
-            lock (_registrationLock)
+            EnsureApplicationClaimMatches(request.ApplicationId);
+
+            var licensee = _dbContext.Licensee.FirstOrDefault(l => l.ID == request.LicenseeId && l.ApplicationId == request.ApplicationId) ??
+              throw new LicenseeNotFoundException();
+
+            if (licensee.RegisteredOn.HasValue)
             {
-                var licensee = _dbContext.Licensee.FirstOrDefault(l => l.ID == request.LicenseeId && l.ApplicationId == request.ApplicationId) ??
-                  throw new LicenseeNotFoundException();
-
-                if (licensee.ValidUntil < DateTimeOffset.UtcNow)
-                {
-                    throw new LicenseExpiredException();
-                }
-
-                if (licensee.RegisteredOn.HasValue)
-                {
-                    throw new LicenseAlreadyRegisteredException();
-                }
-
-                licensee.RegisteredOn = DateTimeOffset.UtcNow;
-                _dbContext.SaveChanges();
-
-                LicenseeInfoDto dto = new LicenseeInfoDto()
-                {
-                    ID = licensee.ID,
-                    Name = licensee.Name,
-                    ApplicationId = licensee.ApplicationId,
-                    ValidUntil = licensee.ValidUntil,
-                    RegisteredOn = licensee.RegisteredOn,
-                };
-
-                return new DtoResponse<LicenseeInfoDto>(dto);
+                throw new LicenseAlreadyRegisteredException();
             }
+
+            var validThrough = new DateTimeOffset(licensee.ValidUntil.UtcDateTime.Date.AddDays(1).AddTicks(-1), TimeSpan.Zero);
+            if (DateTimeOffset.UtcNow > validThrough)
+            {
+                throw new LicenseExpiredException();
+            }
+
+            var registeredOn = DateTimeOffset.UtcNow;
+            var rowsAffected = _dbContext.Licensee
+                .Where(l => l.ID == request.LicenseeId && l.ApplicationId == request.ApplicationId && l.RegisteredOn == null)
+                .ExecuteUpdate(setters => setters.SetProperty(l => l.RegisteredOn, registeredOn));
+
+            if (rowsAffected == 0)
+            {
+                var current = _dbContext.Licensee.AsNoTracking()
+                    .FirstOrDefault(l => l.ID == request.LicenseeId && l.ApplicationId == request.ApplicationId);
+                if (current == null)
+                {
+                    throw new LicenseeNotFoundException();
+                }
+
+                throw new LicenseAlreadyRegisteredException();
+            }
+
+            LicenseeInfoDto dto = new LicenseeInfoDto()
+            {
+                ID = licensee.ID,
+                Name = licensee.Name,
+                ApplicationId = licensee.ApplicationId,
+                ValidUntil = licensee.ValidUntil,
+                RegisteredOn = registeredOn,
+            };
+
+            return new DtoResponse<LicenseeInfoDto>(dto);
         }
         catch (Exception ex)
         {
             return new DtoResponse<LicenseeInfoDto>(ex);
+        }
+    }
+
+    private void EnsureApplicationClaimMatches(Guid applicationId)
+    {
+        var idClaim = User?.FindFirst("Id")?.Value;
+        if (!Guid.TryParse(idClaim, out var claimAppId) || claimAppId != applicationId)
+        {
+            throw new UnauthorizedAccessException("Token is not authorized for this application.");
         }
     }
 

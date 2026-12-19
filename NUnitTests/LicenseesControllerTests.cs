@@ -64,6 +64,35 @@ public class LicenseesControllerTests : ContextDependentTests
   }
 
   [Test]
+  public void ResetRegistration_MismatchedApplicationId_ReturnsNotFound()
+  {
+    var licensee = new Licensee
+    {
+      ID = Guid.NewGuid(),
+      Name = "Store 1",
+      ApplicationId = Applications[0].ID,
+      ValidUntil = DateTimeOffset.UtcNow.AddMonths(1),
+      RegisteredOn = DateTimeOffset.UtcNow.AddDays(-1)
+    };
+
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    mockContext.Setup(m => m.Licensee).Returns(GetDbSet([licensee]));
+
+    var mockLogger = new Mock<ILogger<LicenseesController>>();
+    var sut = new LicenseesController(mockContext.Object, mockLogger.Object);
+
+    var result = sut.ResetRegistration(new LicenseeRequest
+    {
+      LicenseeId = licensee.ID,
+      ApplicationId = Applications[1].ID
+    });
+
+    Assert.That(result, Is.InstanceOf<NotFoundObjectResult>());
+    Assert.That(licensee.RegisteredOn, Is.Not.Null);
+    mockContext.Verify(m => m.SaveChanges(), Times.Never);
+  }
+
+  [Test]
   public void ResetRegistration_InvalidRequest_ReturnsBadRequest()
   {
     var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
