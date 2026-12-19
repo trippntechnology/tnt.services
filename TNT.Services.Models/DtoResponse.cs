@@ -1,4 +1,6 @@
-﻿namespace TNT.Services.Models;
+﻿using TNT.Services.Models.Exceptions;
+
+namespace TNT.Services.Models;
 
 /// <summary>
 /// Response with Dto
@@ -22,6 +24,11 @@ public class DtoResponse<T>
   public string Message { get; set; } = string.Empty;
 
   /// <summary>
+  /// Error code describing the failure, or <see cref="ErrorCode.None"/> on success.
+  /// </summary>
+  public ErrorCode ErrorCode { get; set; } = ErrorCode.None;
+
+  /// <summary>
   /// Parameter constructor needed for deserialization
   /// </summary>
   public DtoResponse() { }
@@ -39,9 +46,29 @@ public class DtoResponse<T>
   /// Constructor used when result is failure
   /// </summary>
   /// <param name="ex"></param>
-  public DtoResponse(Exception ex)
+  public DtoResponse(Exception ex) : this(ex, MapExceptionToErrorCode(ex))
+  {
+  }
+
+  /// <summary>
+  /// Constructor used when result is failure with an explicit <see cref="ErrorCode"/>.
+  /// </summary>
+  public DtoResponse(Exception ex, ErrorCode errorCode)
   {
     this.IsSuccess = false;
+    this.ErrorCode = errorCode;
     this.Message = $"{ex.GetType().Name}: {ex.Message}";
   }
+
+  private static ErrorCode MapExceptionToErrorCode(Exception ex) => ex switch
+  {
+    ApplicationNotFoundException => ErrorCode.ApplicationNotFound,
+    ReleaseNotFoundException => ErrorCode.ReleaseNotFound,
+    LicenseeNotFoundException => ErrorCode.LicenseeNotFound,
+    LicenseExpiredException => ErrorCode.LicenseExpired,
+    LicenseAlreadyRegisteredException => ErrorCode.LicenseAlreadyRegistered,
+    ArgumentException => ErrorCode.InvalidRequest,
+    UnauthorizedAccessException => ErrorCode.Unauthorized,
+    _ => ErrorCode.UnknownError
+  };
 }

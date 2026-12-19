@@ -95,12 +95,55 @@ public static class LicenseKeyHelper
       return new DtoResponse<LicenseeInfoDto>
       {
         IsSuccess = false,
+        ErrorCode = ErrorCode.Unauthorized,
         Message = string.IsNullOrEmpty(authResponse.Message) ? "Authorization failed." : authResponse.Message
       };
     }
 
     var authClient = new AuthenticatedClient(baseUri, authResponse.Data);
     return authClient.LicenseeInfo(licenseKey.ApplicationId, licenseKey.LicenseeId);
+  }
+
+  /// <summary>
+  /// Authorizes with the TNT Services instance specified in <paramref name="licenseKey"/> using <see cref="LicenseKey.ApplicationSecret"/> and registers the single-use license.
+  /// </summary>
+  /// <param name="licenseKey">The decrypted <see cref="LicenseKey"/>.</param>
+  /// <returns>A <see cref="DtoResponse{T}"/> containing the updated licensee information.</returns>
+  public static DtoResponse<LicenseeInfoDto> RegisterLicense(LicenseKey licenseKey)
+  {
+    ArgumentNullException.ThrowIfNull(licenseKey);
+    return RegisterLicense(licenseKey, licenseKey.ApplicationSecret);
+  }
+
+  /// <summary>
+  /// Authorizes with the TNT Services instance specified in <paramref name="licenseKey"/> and registers the single-use license.
+  /// </summary>
+  /// <param name="licenseKey">The decrypted <see cref="LicenseKey"/>.</param>
+  /// <param name="appSecret">The application secret used to obtain a JWT.</param>
+  /// <returns>A <see cref="DtoResponse{T}"/> containing the updated licensee information.</returns>
+  public static DtoResponse<LicenseeInfoDto> RegisterLicense(LicenseKey licenseKey, string appSecret)
+  {
+    ArgumentNullException.ThrowIfNull(licenseKey);
+    if (string.IsNullOrWhiteSpace(appSecret))
+      throw new ArgumentException("Application secret is required.", nameof(appSecret));
+    if (!Uri.TryCreate(licenseKey.ServiceUrl, UriKind.Absolute, out var baseUri))
+      throw new ArgumentException("A valid absolute ServiceUrl is required.", nameof(licenseKey));
+
+    var client = new Client(baseUri);
+    var authResponse = client.Authorize(licenseKey.ApplicationId, appSecret);
+
+    if (!authResponse.IsSuccess || authResponse.Data == null)
+    {
+      return new DtoResponse<LicenseeInfoDto>
+      {
+        IsSuccess = false,
+        ErrorCode = ErrorCode.Unauthorized,
+        Message = string.IsNullOrEmpty(authResponse.Message) ? "Authorization failed." : authResponse.Message
+      };
+    }
+
+    var authClient = new AuthenticatedClient(baseUri, authResponse.Data);
+    return authClient.RegisterLicense(licenseKey.ApplicationId, licenseKey.LicenseeId);
   }
 
   private static string NormalizeEncryptedText(string encryptedLicenseKey)

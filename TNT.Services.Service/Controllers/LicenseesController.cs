@@ -229,6 +229,28 @@ public class LicenseesController : Controller
     return Ok(new { licenseKey = result });
   }
 
+  [HttpPost]
+  [ValidateAntiForgeryToken]
+  [Route("api/[controller]/ResetRegistration")]
+  public IActionResult ResetRegistration([FromBody] LicenseeRequest request)
+  {
+    if (request == null || request.LicenseeId == Guid.Empty)
+    {
+      return BadRequest("LicenseeId is required.");
+    }
+
+    var licensee = _context.Licensee.FirstOrDefault(l => l.ID == request.LicenseeId);
+    if (licensee == null)
+    {
+      return NotFound("Licensee not found.");
+    }
+
+    licensee.RegisteredOn = null;
+    _context.SaveChanges();
+
+    return Ok();
+  }
+
   private bool LicenseeExists(Guid id)
   {
     return _context.Licensee.Any(e => e.ID == id);

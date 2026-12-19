@@ -285,6 +285,9 @@ namespace TNT.Services.Service.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("RegisteredOn")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset>("ValidUntil")
                         .HasColumnType("TEXT");
 

@@ -34,6 +34,14 @@
     <dd class="col-sm-10">
       <input type="date" id="validUntilInput" class="form-control d-inline-block w-auto" value="@Model?.ValidUntil.ToString("yyyy-MM-dd")" />
     </dd>
+    <dt class="col-sm-2">
+      @Html.DisplayNameFor(model => model.RegisteredOn)
+    </dt>
+    <dd class="col-sm-10">
+      <span id="registrationStatusText">@Model?.FormattedRegistrationDate</span>
+      <button type="button" id="resetRegistrationBtn" class="btn btn-outline-warning btn-sm ms-2 @(Model?.IsRegistered == true ? "" : "d-none")">Reset Registration</button>
+      <span id="resetRegistrationStatus" class="ms-2 small d-none"></span>
+    </dd>
   </dl>
   <div class="mb-3">
     <button type="button" id="saveLicenseeBtn" class="btn btn-primary btn-sm">Save</button>
@@ -155,6 +163,52 @@
           setTimeout(() => statusEl.classList.add('d-none'), 2000);
         } catch (error) {
           statusEl.textContent = 'Failed to save';
+          statusEl.classList.add('text-danger');
+          statusEl.classList.remove('d-none');
+        }
+      });
+
+      document.getElementById('resetRegistrationBtn').addEventListener('click', async function () {
+        if (!confirm('Reset this license registration so it can be registered again?')) {
+          return;
+        }
+
+        const statusEl = document.getElementById('resetRegistrationStatus');
+        const registrationTextEl = document.getElementById('registrationStatusText');
+        const resetBtn = this;
+
+        statusEl.classList.add('d-none');
+        statusEl.classList.remove('text-success', 'text-danger');
+
+        try {
+          const response = await fetch('/api/Licensees/ResetRegistration', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+            },
+            body: JSON.stringify({
+              licenseeId: '@Model?.ID',
+              applicationId: '@Model?.ApplicationId'
+            })
+          });
+
+          if (!response.ok) {
+            const message = await response.text();
+            statusEl.textContent = message || 'Failed to reset registration';
+            statusEl.classList.add('text-danger');
+            statusEl.classList.remove('d-none');
+            return;
+          }
+
+          registrationTextEl.textContent = 'Unregistered';
+          resetBtn.classList.add('d-none');
+          statusEl.textContent = 'Registration reset!';
+          statusEl.classList.add('text-success');
+          statusEl.classList.remove('d-none');
+          setTimeout(() => statusEl.classList.add('d-none'), 2000);
+        } catch (error) {
+          statusEl.textContent = 'Failed to reset registration';
           statusEl.classList.add('text-danger');
           statusEl.classList.remove('d-none');
         }

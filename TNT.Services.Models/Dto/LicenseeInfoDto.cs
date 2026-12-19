@@ -7,6 +7,8 @@ public class LicenseeInfoDto
   public string Name { get; set; } = string.Empty;
   public Guid ApplicationId { get; set; }
   public DateTimeOffset ValidUntil { get; set; }
+  public DateTimeOffset? RegisteredOn { get; set; }
+  public bool IsRegistered => RegisteredOn.HasValue;
 
   public LicenseeInfoDto() { }
 }

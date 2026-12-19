@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using TNT.Services.Models;
 using TNT.Services.Models.Dto;
 using TNT.Services.Models.Exceptions;
+using TNT.Services.Models.Request;
 using TNT.Services.Service.Data;
 using TNT.Services.Service.Models.Entities;
 
@@ -17,6 +18,7 @@ namespace TNT.Services.Service.Controllers;
 [ApiController]
 public class V2Controller(ApplicationDbContext dbContext) : BaseController
 {
+    private static readonly Lock _registrationLock = new();
     private readonly ApplicationDbContext _dbContext = dbContext;
 
     /// <summary>
@@ -103,9 +105,58 @@ public class V2Controller(ApplicationDbContext dbContext) : BaseController
                 Name = licensee.Name,
                 ApplicationId = licensee.ApplicationId,
                 ValidUntil = licensee.ValidUntil,
+                RegisteredOn = licensee.RegisteredOn,
             };
 
             return new DtoResponse<LicenseeInfoDto>(dto);
+        }
+        catch (Exception ex)
+        {
+            return new DtoResponse<LicenseeInfoDto>(ex);
+        }
+    }
+
+    /// <summary>
+    /// Registers a single-use license. Once registered, subsequent calls fail until an administrator resets it.
+    /// </summary>
+    [HttpPost]
+    public DtoResponse<LicenseeInfoDto> RegisterLicense([FromBody] RegisterLicenseRequest request)
+    {
+        try
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            if (request.ApplicationId == Guid.Empty) throw new ArgumentException("ApplicationId is required.", nameof(request));
+            if (request.LicenseeId == Guid.Empty) throw new ArgumentException("LicenseeId is required.", nameof(request));
+
+            lock (_registrationLock)
+            {
+                var licensee = _dbContext.Licensee.FirstOrDefault(l => l.ID == request.LicenseeId && l.ApplicationId == request.ApplicationId) ??
+                  throw new LicenseeNotFoundException();
+
+                if (licensee.ValidUntil < DateTimeOffset.UtcNow)
+                {
+                    throw new LicenseExpiredException();
+                }
+
+                if (licensee.RegisteredOn.HasValue)
+                {
+                    throw new LicenseAlreadyRegisteredException();
+                }
+
+                licensee.RegisteredOn = DateTimeOffset.UtcNow;
+                _dbContext.SaveChanges();
+
+                LicenseeInfoDto dto = new LicenseeInfoDto()
+                {
+                    ID = licensee.ID,
+                    Name = licensee.Name,
+                    ApplicationId = licensee.ApplicationId,
+                    ValidUntil = licensee.ValidUntil,
+                    RegisteredOn = licensee.RegisteredOn,
+                };
+
+                return new DtoResponse<LicenseeInfoDto>(dto);
+            }
         }
         catch (Exception ex)
         {

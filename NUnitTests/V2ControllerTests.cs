@@ -1,7 +1,9 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Moq;
 using System.Diagnostics.CodeAnalysis;
+using TNT.Services.Models;
 using TNT.Services.Models.Dto;
+using TNT.Services.Models.Request;
 using TNT.Services.Service.Controllers;
 using TNT.Services.Service.Data;
 using TNT.Services.Service.Models.Entities;
@@ -18,6 +20,7 @@ public class V2ControllerTests : ContextDependentTests
     var sut = new V2Controller(mockContext.Object);
     var result = sut.Test();
     Assert.That(result.IsSuccess, Is.True);
+    Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.None));
     Assert.That(result.Data, Is.Not.Null);
     Assert.That(result.Data, Is.EqualTo("Congratulations! You have successfully connected."));
   }
@@ -143,6 +146,172 @@ public class V2ControllerTests : ContextDependentTests
     Assert.That(releaseInfo.Name, Is.EqualTo(Licensees[0].Name));
     Assert.That(releaseInfo.ApplicationId, Is.EqualTo(Applications[0].ID));
     Assert.That(releaseInfo.ValidUntil, Is.EqualTo(Licensees[0].ValidUntil));
+    Assert.That(releaseInfo.IsRegistered, Is.False);
+    Assert.That(releaseInfo.RegisteredOn, Is.Null);
+  }
+
+  [Test]
+  public void LicenseeInfo_Registered_ReturnsRegistrationStatus()
+  {
+    var registeredOn = DateTimeOffset.UtcNow.AddDays(-2);
+    var licensee = new Licensee
+    {
+      ID = Guid.NewGuid(),
+      Name = "Store 1",
+      ApplicationId = Applications[0].ID,
+      ValidUntil = DateTimeOffset.UtcNow.AddMonths(1),
+      RegisteredOn = registeredOn
+    };
+
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    mockContext.Setup(m => m.Licensee).Returns(GetDbSet([licensee]));
+
+    var sut = new V2Controller(mockContext.Object);
+    var result = sut.LicenseeInfo(licensee.ID, Applications[0].ID);
+
+    Assert.That(result.IsSuccess, Is.True);
+    Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.None));
+    Assert.That(result.Data, Is.Not.Null);
+    Assert.That(result.Data!.IsRegistered, Is.True);
+    Assert.That(result.Data.RegisteredOn, Is.EqualTo(registeredOn));
+  }
+
+  [Test]
+  public void RegisterLicense_Valid_SetsRegisteredOnAndSaves()
+  {
+    var licensee = new Licensee
+    {
+      ID = Guid.NewGuid(),
+      Name = "Store 1",
+      ApplicationId = Applications[0].ID,
+      ValidUntil = DateTimeOffset.UtcNow.AddMonths(1)
+    };
+
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    mockContext.Setup(m => m.Licensee).Returns(GetDbSet([licensee]));
+    mockContext.Setup(m => m.SaveChanges()).Returns(1);
+
+    var sut = new V2Controller(mockContext.Object);
+    var before = DateTimeOffset.UtcNow;
+    var result = sut.RegisterLicense(new RegisterLicenseRequest
+    {
+      ApplicationId = Applications[0].ID,
+      LicenseeId = licensee.ID
+    });
+    var after = DateTimeOffset.UtcNow;
+
+    Assert.That(result.IsSuccess, Is.True);
+    Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.None));
+    Assert.That(result.Data, Is.Not.Null);
+    Assert.That(result.Data!.IsRegistered, Is.True);
+    Assert.That(result.Data.RegisteredOn, Is.InRange(before, after));
+    Assert.That(licensee.RegisteredOn, Is.Not.Null);
+    mockContext.Verify(m => m.SaveChanges(), Times.Once);
+  }
+
+  [Test]
+  public void RegisterLicense_AlreadyRegistered_ReturnsFailure()
+  {
+    var licensee = new Licensee
+    {
+      ID = Guid.NewGuid(),
+      Name = "Store 1",
+      ApplicationId = Applications[0].ID,
+      ValidUntil = DateTimeOffset.UtcNow.AddMonths(1),
+      RegisteredOn = DateTimeOffset.UtcNow.AddDays(-1)
+    };
+
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    mockContext.Setup(m => m.Licensee).Returns(GetDbSet([licensee]));
+
+    var sut = new V2Controller(mockContext.Object);
+    var result = sut.RegisterLicense(new RegisterLicenseRequest
+    {
+      ApplicationId = Applications[0].ID,
+      LicenseeId = licensee.ID
+    });
+
+    Assert.That(result.IsSuccess, Is.False);
+    Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.LicenseAlreadyRegistered));
+    Assert.That(result.Message, Does.Contain("LicenseAlreadyRegisteredException"));
+    mockContext.Verify(m => m.SaveChanges(), Times.Never);
+  }
+
+  [Test]
+  public void RegisterLicense_Expired_ReturnsFailure()
+  {
+    var licensee = new Licensee
+    {
+      ID = Guid.NewGuid(),
+      Name = "Store 1",
+      ApplicationId = Applications[0].ID,
+      ValidUntil = DateTimeOffset.UtcNow.AddDays(-1)
+    };
+
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    mockContext.Setup(m => m.Licensee).Returns(GetDbSet([licensee]));
+
+    var sut = new V2Controller(mockContext.Object);
+    var result = sut.RegisterLicense(new RegisterLicenseRequest
+    {
+      ApplicationId = Applications[0].ID,
+      LicenseeId = licensee.ID
+    });
+
+    Assert.That(result.IsSuccess, Is.False);
+    Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.LicenseExpired));
+    Assert.That(result.Message, Does.Contain("LicenseExpiredException"));
+    Assert.That(licensee.RegisteredOn, Is.Null);
+    mockContext.Verify(m => m.SaveChanges(), Times.Never);
+  }
+
+  [Test]
+  public void RegisterLicense_NotFound_ReturnsFailure()
+  {
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    mockContext.Setup(m => m.Licensee).Returns(GetDbSet(new List<Licensee>()));
+
+    var sut = new V2Controller(mockContext.Object);
+    var result = sut.RegisterLicense(new RegisterLicenseRequest
+    {
+      ApplicationId = Applications[0].ID,
+      LicenseeId = Guid.NewGuid()
+    });
+
+    Assert.That(result.IsSuccess, Is.False);
+    Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.LicenseeNotFound));
+    Assert.That(result.Message, Does.Contain("LicenseeNotFoundException"));
+    mockContext.Verify(m => m.SaveChanges(), Times.Never);
+  }
+
+  [Test]
+  public void RegisterLicense_InvalidRequest_ReturnsFailure()
+  {
+    var mockContext = new Mock<ApplicationDbContext>(new DbContextOptions<ApplicationDbContext>());
+    var sut = new V2Controller(mockContext.Object);
+
+    var nullResult = sut.RegisterLicense(null!);
+    Assert.That(nullResult.IsSuccess, Is.False);
+    Assert.That(nullResult.ErrorCode, Is.EqualTo(ErrorCode.InvalidRequest));
+    Assert.That(nullResult.Message, Does.Contain("ArgumentNullException"));
+
+    var emptyAppResult = sut.RegisterLicense(new RegisterLicenseRequest
+    {
+      ApplicationId = Guid.Empty,
+      LicenseeId = Guid.NewGuid()
+    });
+    Assert.That(emptyAppResult.IsSuccess, Is.False);
+    Assert.That(emptyAppResult.ErrorCode, Is.EqualTo(ErrorCode.InvalidRequest));
+    Assert.That(emptyAppResult.Message, Does.Contain("ArgumentException"));
+
+    var emptyLicenseeResult = sut.RegisterLicense(new RegisterLicenseRequest
+    {
+      ApplicationId = Guid.NewGuid(),
+      LicenseeId = Guid.Empty
+    });
+    Assert.That(emptyLicenseeResult.IsSuccess, Is.False);
+    Assert.That(emptyLicenseeResult.ErrorCode, Is.EqualTo(ErrorCode.InvalidRequest));
+    Assert.That(emptyLicenseeResult.Message, Does.Contain("ArgumentException"));
   }
 
   [Test]
@@ -310,6 +479,7 @@ public class V2ControllerTests : ContextDependentTests
     var result = sut.AddAnalytics([new AnalyticDto("Event1", Guid.NewGuid())]);
 
     Assert.That(result.IsSuccess, Is.False);
+    Assert.That(result.ErrorCode, Is.EqualTo(ErrorCode.UnknownError));
     Assert.That(result.Message, Does.Contain("InvalidOperationException"));
   }
 }

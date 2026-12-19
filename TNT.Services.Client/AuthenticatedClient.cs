@@ -80,6 +80,33 @@ public class AuthenticatedClient(Uri baseUri, JWT jwt, string? analyticsQueueDir
     }
 
     /// <summary>
+    /// Registers a single-use license for a specific <paramref name="licenseeId"/> and <paramref name="appId"/>.
+    /// </summary>
+    /// <returns><see cref="DtoResponse{T}"/> containing licensee information with <c>RegisteredOn</c> populated.</returns>
+    public DtoResponse<LicenseeInfoDto> RegisterLicense(Guid appId, Guid licenseeId)
+    {
+        RegisterLicenseRequest body = new()
+        {
+            ApplicationId = appId,
+            LicenseeId = licenseeId
+        };
+
+        RestRequest request = new RestRequest(Endpoint.RegisterLicense.uri, Method.Post)
+          .AddHeader("Authorization", jwt.ToAuthToken)
+          .AddJsonBody(body);
+        RestResponse response = client.Execute(request);
+
+        try
+        {
+            return ProcessRestResponse<DtoResponse<LicenseeInfoDto>>(response);
+        }
+        catch (Exception ex)
+        {
+            return new DtoResponse<LicenseeInfoDto>(ex);
+        }
+    }
+
+    /// <summary>
     /// Adds an analytics event to the system. When <paramref name="queueOnFailure"/> is <c>true</c>, failed deliveries are persisted locally and flushed on the next successful call.
     /// </summary>
     /// <returns><see cref="DtoResponse{T}"/> containing the ID of the created analytic record</returns>
